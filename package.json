@@ -1,0 +1,12 @@
+{
+  "name": "word-strike-duel",
+  "version": "1.0.0",
+  "description": "Word Strike Duel - Real-time 1v1 multiplayer word battle game",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

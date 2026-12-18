@@ -5,6 +5,7 @@
 
   var SCREEN_IDS = {
     MENU: 'screen-menu',
+    LOBBY: 'screen-lobby',
     SETUP: 'screen-setup',
     COUNTDOWN: 'screen-arena',
     PLAYING: 'screen-arena',
@@ -25,20 +26,48 @@
     ['9', '0']
   ];
 
+  var POWERUP_KEYS_DIRECT = [
+    ['1', '2'],
+    ['', '']
+  ];
+
   var uiState = {
     currentScreen: 'MENU',
     shopReturnScreen: 'MENU',
     shopTab: 'throwables',
     shopTarget: 'p1',
     setup: {
-      mode: 'quick_strike',
+      mode: 'qwerty_direct',
       bestOf: 3,
       category: 'All Categories',
       p1Name: 'Player 1',
-      p2Name: 'Player 2',
-      p2IsBot: false,
+      p2Name: 'Robo-Bot',
+      p2IsBot: true,
       botDifficulty: 'medium',
       p2CustomEdited: false
+    },
+    lobby: {
+      name: 'Player 1',
+      bestOf: 3,
+      category: 'All',
+      arena: 'playground',
+      joinCode: ''
+    },
+    directTyping: {
+      wordId: null,
+      typedLetters: [],
+      wrongTimerId: null
+    },
+    online: {
+      countdownMs: 0,
+      countdownTotalMs: 2400,
+      countdownLastBeat: 0,
+      countdownFightMs: 0,
+      bannerText: '',
+      bannerMs: 0,
+      wrongTimerId: null,
+      hitFlashMs: [0, 0],
+      healFlashMs: [0, 0]
     },
     isTransitioning: false,
     p2FlippedPortrait: true,
@@ -76,6 +105,7 @@
   }
 
   function cacheDom() {
+    dom.bgCanvas = $('bg-canvas');
     dom.confettiCanvas = $('confetti-canvas');
     dom.toastContainer = $('toast-container');
 
@@ -85,6 +115,27 @@
     dom.menuXpBarFill = $('menu-xp-bar-fill');
     dom.menuXpText = $('menu-xp-text');
     dom.menuDailyBadge = $('menu-daily-badge');
+
+    // Lobby
+    dom.lobbyCreateJoinView = $('lobby-create-join-view');
+    dom.lobbyActiveView = $('lobby-active-view');
+    dom.inputLobbyName = $('input-lobby-name');
+    dom.lobbyBestOfGroup = $('lobby-bestof-group');
+    dom.lobbyArenaGroup = $('lobby-arena-group');
+    dom.lobbyCategoryList = $('lobby-category-list');
+    dom.inputRoomCode = $('input-room-code');
+    dom.lobbyRoomCode = $('lobby-room-code');
+    dom.lobbyP1Card = $('lobby-p1-card');
+    dom.lobbyP1Avatar = $('lobby-p1-avatar');
+    dom.lobbyP1Name = $('lobby-p1-name');
+    dom.lobbyP1Status = $('lobby-p1-status');
+    dom.lobbyP2Card = $('lobby-p2-card');
+    dom.lobbyP2Avatar = $('lobby-p2-avatar');
+    dom.lobbyP2Name = $('lobby-p2-name');
+    dom.lobbyP2Status = $('lobby-p2-status');
+    dom.lobbyMetaSummary = $('lobby-meta-summary');
+    dom.btnLobbyStart = $('btn-lobby-start');
+    dom.btnLobbyReady = $('btn-lobby-ready');
 
     // Setup
     dom.inputP1Name = $('input-p1-name');
@@ -99,13 +150,14 @@
 
     // Arena
     dom.screenArena = $('screen-arena');
-    dom.arenaCanvas = $('arena-canvas');
     dom.arenaSetIndicator = $('arena-set-indicator');
+    dom.arenaRoomPill = $('arena-room-pill');
     dom.btnFlipP2 = $('btn-flip-p2');
     dom.arenaCountdownOverlay = $('arena-countdown-overlay');
     dom.arenaCountdownText = $('arena-countdown-text');
     dom.arenaBannerOverlay = $('arena-banner-overlay');
     dom.arenaBannerText = $('arena-banner-text');
+    dom.qwertyKeyboard = $('qwerty-keyboard');
 
     dom.wordCategoryPill = $('word-category-pill');
     dom.wordTierPill = $('word-tier-pill');
@@ -218,14 +270,16 @@
         : true;
     }
 
-    if (WSD.Renderer && typeof WSD.Renderer.init === 'function' && dom.arenaCanvas) {
-      WSD.Renderer.init(dom.arenaCanvas);
+    if (WSD.Renderer && typeof WSD.Renderer.init === 'function' && dom.bgCanvas) {
+      WSD.Renderer.init(dom.bgCanvas);
     }
 
     applyFlipPortraitState();
     buildCategoryChips();
+    buildLobbyCategoryChips();
     renderHowTo();
     updateAudioButtons();
+    updateFullscreenButtons();
     renderMenu();
     bindSetupInputListeners();
   }
@@ -241,6 +295,18 @@
         var val = dom.inputP2Name.value.slice(0, 14);
         uiState.setup.p2Name = val;
         uiState.setup.p2CustomEdited = val.trim() !== '' && val.trim() !== 'Player 2' && val.trim() !== 'Robo-Bot';
+      });
+    }
+    if (dom.inputLobbyName) {
+      dom.inputLobbyName.addEventListener('input', function () {
+        uiState.lobby.name = dom.inputLobbyName.value.slice(0, 14);
+      });
+    }
+    if (dom.inputRoomCode) {
+      dom.inputRoomCode.addEventListener('input', function () {
+        var cleaned = dom.inputRoomCode.value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 4);
+        dom.inputRoomCode.value = cleaned;
+        uiState.lobby.joinCode = cleaned;
       });
     }
   }
@@ -288,6 +354,19 @@
     }
   }
 
+  function updateFullscreenButtons() {
+    var isFs = Boolean(
+      document.fullscreenElement ||
+      document.webkitFullscreenElement
+    );
+    var fsBtns = document.querySelectorAll('[data-action="toggle-fullscreen"]');
+    for (var i = 0; i < fsBtns.length; i++) {
+      fsBtns[i].classList.toggle('is-active', isFs);
+      fsBtns[i].setAttribute('aria-pressed', String(isFs));
+      fsBtns[i].textContent = isFs ? '🗗' : '⛶';
+    }
+  }
+
   function applyFlipPortraitState() {
     if (dom.screenArena) {
       dom.screenArena.classList.toggle('p2-flipped', Boolean(uiState.p2FlippedPortrait));
@@ -330,6 +409,8 @@
 
     if (screenName === 'MENU') {
       renderMenu();
+    } else if (screenName === 'LOBBY') {
+      renderLobby();
     } else if (screenName === 'SETUP') {
       renderSetup();
     } else if (screenName === 'SHOP') {
@@ -348,6 +429,7 @@
     }
 
     updateAudioButtons();
+    updateFullscreenButtons();
   }
 
   function getCurrentScreen() {
@@ -400,6 +482,132 @@
       html += '<button type="button" class="chip-btn' + selected + '" data-action="set-category" data-category="' + escapeHtml(cat) + '">' + escapeHtml(cat) + '</button>';
     }
     dom.setupCategoryList.innerHTML = html;
+  }
+
+  function buildLobbyCategoryChips() {
+    if (!dom.lobbyCategoryList || !WSD.State) {
+      return;
+    }
+    var cats = [{ value: 'All', label: 'All Categories' }].concat(
+      WSD.State.CATEGORIES.map(function (c) { return { value: c, label: c }; })
+    );
+    var html = '';
+    for (var i = 0; i < cats.length; i++) {
+      var item = cats[i];
+      var selected = uiState.lobby.category === item.value ? ' is-selected' : '';
+      html += '<button type="button" class="chip-btn' + selected + '" data-action="lobby-category" data-category="' + escapeHtml(item.value) + '">' + escapeHtml(item.label) + '</button>';
+    }
+    dom.lobbyCategoryList.innerHTML = html;
+  }
+
+  function setLobbyOption(kind, value) {
+    if (kind === 'bestOf') {
+      uiState.lobby.bestOf = Number(value) === 5 ? 5 : 3;
+    } else if (kind === 'arena') {
+      uiState.lobby.arena = value || 'playground';
+      if (WSD.Renderer && typeof WSD.Renderer.setArena === 'function') {
+        WSD.Renderer.setArena(uiState.lobby.arena);
+      }
+    } else if (kind === 'category') {
+      uiState.lobby.category = value || 'All';
+    }
+    renderLobby();
+  }
+
+  function getLobbyLoadout() {
+    var State = WSD.State;
+    var eq = WSD.Storage ? WSD.Storage.getEquipped() : {
+      p1: { character: 'robo_wiz', throwable: 'tomato', heartStyle: 'ruby', title: 'word_rookie' },
+      arena: 'playground'
+    };
+    var rawName = dom.inputLobbyName ? dom.inputLobbyName.value : uiState.lobby.name;
+    var name = State ? State.sanitizeName(rawName, 'Player 1') : (rawName || 'Player 1');
+    return {
+      name: name,
+      skin: eq.p1.character,
+      throwable: eq.p1.throwable,
+      heartStyle: eq.p1.heartStyle,
+      title: eq.p1.title,
+      bestOf: uiState.lobby.bestOf,
+      category: uiState.lobby.category,
+      arena: uiState.lobby.arena
+    };
+  }
+
+  function renderLobby() {
+    var Net = WSD.Net;
+    var roomCode = Net && typeof Net.getRoomCode === 'function' ? Net.getRoomCode() : null;
+    var roomState = Net && typeof Net.getRoomState === 'function' ? Net.getRoomState() : null;
+    var myIdx = Net && typeof Net.getPlayerIdx === 'function' ? Net.getPlayerIdx() : -1;
+
+    if (!roomCode || !roomState) {
+      if (dom.lobbyCreateJoinView) dom.lobbyCreateJoinView.hidden = false;
+      if (dom.lobbyActiveView) dom.lobbyActiveView.hidden = true;
+
+      if (dom.inputLobbyName && dom.inputLobbyName.value !== uiState.lobby.name) {
+        dom.inputLobbyName.value = uiState.lobby.name;
+      }
+      if (dom.inputRoomCode && uiState.lobby.joinCode && dom.inputRoomCode.value !== uiState.lobby.joinCode) {
+        dom.inputRoomCode.value = uiState.lobby.joinCode;
+      }
+      syncSegmentedButtons(dom.lobbyBestOfGroup, 'data-bestof', String(uiState.lobby.bestOf));
+      syncSegmentedButtons(dom.lobbyArenaGroup, 'data-arena', uiState.lobby.arena);
+      syncSegmentedButtons(dom.lobbyCategoryList, 'data-category', uiState.lobby.category);
+      return;
+    }
+
+    if (dom.lobbyCreateJoinView) dom.lobbyCreateJoinView.hidden = true;
+    if (dom.lobbyActiveView) dom.lobbyActiveView.hidden = false;
+    if (dom.lobbyRoomCode) dom.lobbyRoomCode.textContent = roomCode;
+
+    var players = Array.isArray(roomState.players) ? roomState.players : [];
+    var p1 = players[0] || null;
+    var p2 = players[1] || null;
+
+    if (p1) {
+      var p1Char = WSD.State ? WSD.State.getCatalogItem('characters', p1.skin) : null;
+      if (dom.lobbyP1Avatar && p1Char) dom.lobbyP1Avatar.src = p1Char.asset;
+      if (dom.lobbyP1Name) dom.lobbyP1Name.textContent = p1.name + (myIdx === 0 ? ' (You)' : '');
+      if (dom.lobbyP1Status) {
+        dom.lobbyP1Status.textContent = p1.ready ? 'Host • Ready ✓' : 'Host';
+        dom.lobbyP1Status.className = 'lobby-status-pill is-ready';
+      }
+    }
+
+    if (dom.lobbyP2Card && dom.lobbyP2Name && dom.lobbyP2Status) {
+      if (p2) {
+        var p2Char = WSD.State ? WSD.State.getCatalogItem('characters', p2.skin) : null;
+        dom.lobbyP2Card.classList.remove('is-empty');
+        if (dom.lobbyP2Avatar && p2Char) dom.lobbyP2Avatar.src = p2Char.asset;
+        dom.lobbyP2Name.textContent = p2.name + (myIdx === 1 ? ' (You)' : '');
+        dom.lobbyP2Status.textContent = p2.ready ? 'Ready ✓' : 'Connected';
+        dom.lobbyP2Status.className = 'lobby-status-pill ' + (p2.ready ? 'is-ready' : 'is-waiting');
+      } else {
+        dom.lobbyP2Card.classList.add('is-empty');
+        dom.lobbyP2Name.textContent = 'Waiting for Opponent...';
+        dom.lobbyP2Status.textContent = 'Share code above';
+        dom.lobbyP2Status.className = 'lobby-status-pill is-waiting';
+      }
+    }
+
+    if (dom.lobbyMetaSummary) {
+      var arenaItem = WSD.State ? WSD.State.getCatalogItem('arenas', roomState.arena) : null;
+      var catLabel = roomState.category === 'All' ? 'All Categories' : roomState.category;
+      dom.lobbyMetaSummary.textContent = 'Best of ' + roomState.bestOf + ' • ' + catLabel + ' • ' + (arenaItem ? arenaItem.name : roomState.arena);
+    }
+
+    var isHost = myIdx === 0;
+    if (dom.btnLobbyStart) {
+      dom.btnLobbyStart.hidden = !isHost;
+      dom.btnLobbyStart.disabled = !p2;
+    }
+    if (dom.btnLobbyReady) {
+      dom.btnLobbyReady.hidden = isHost;
+      if (!isHost && p2) {
+        dom.btnLobbyReady.textContent = p2.ready ? '✅ Ready!' : '⚡ Ready Up';
+        dom.btnLobbyReady.classList.toggle('btn-equipped', Boolean(p2.ready));
+      }
+    }
   }
 
   function setSetupOption(kind, value) {
@@ -657,8 +865,11 @@
     }
 
     // Power-up slots
+    var isDirectMode = matchState.mode === 'qwerty_direct';
     var isBuzzMode = matchState.mode === MODES.BUZZ_TYPE;
-    var keyLabels = isBuzzMode ? POWERUP_KEYS_BUZZ[pIdx] : POWERUP_KEYS_QUICK[pIdx];
+    var keyLabels = isDirectMode
+      ? POWERUP_KEYS_DIRECT[pIdx]
+      : (isBuzzMode ? POWERUP_KEYS_BUZZ[pIdx] : POWERUP_KEYS_QUICK[pIdx]);
     var canActivatePowerUps = (
       matchState.phase === PHASES.WORD_ACTIVE &&
       player.frozenMs <= 0 &&
@@ -675,31 +886,41 @@
         var btn = pDom.slots[s];
         btn.disabled = slotDisabled;
         btn.classList.toggle('is-empty', !pId);
+        var keyBadge = keyLabels[s] ? '<kbd class="powerup-key">' + keyLabels[s] + '</kbd>' : '';
         if (pId) {
           var pItem = WSD.State.getCatalogItem('powerups', pId);
           btn.title = pItem ? (pItem.name + ': ' + pItem.description) : pId;
           btn.innerHTML =
             '<img src="' + (pItem ? pItem.asset : '') + '" alt="' + escapeHtml(pItem ? pItem.name : pId) + '" class="powerup-icon">' +
             '<span class="powerup-name">' + escapeHtml(pItem ? pItem.badge : pId) + '</span>' +
-            '<kbd class="powerup-key">' + keyLabels[s] + '</kbd>';
+            keyBadge;
         } else {
           btn.title = 'Empty Power-Up Slot';
           btn.innerHTML =
             '<span class="powerup-empty">Empty</span>' +
-            '<kbd class="powerup-key">' + keyLabels[s] + '</kbd>';
+            keyBadge;
         }
       }
     }
 
-    // Controls Zone (Quick-Strike vs Buzz)
+    // Controls Zone (Direct QWERTY vs Quick-Strike vs Buzz)
     var word = matchState.word;
     if (cache.mode !== matchState.mode) {
       cache.mode = matchState.mode;
-      pDom.quickPadsWrap.hidden = isBuzzMode;
+      pDom.quickPadsWrap.hidden = isBuzzMode || isDirectMode;
       pDom.buzzWrap.hidden = !isBuzzMode;
+      if (dom.qwertyKeyboard) {
+        dom.qwertyKeyboard.hidden = !isDirectMode;
+      }
+      if (dom.btnFlipP2) {
+        dom.btnFlipP2.hidden = isDirectMode;
+      }
+      if (dom.arenaRoomPill) {
+        dom.arenaRoomPill.hidden = true;
+      }
     }
 
-    if (!isBuzzMode && word) {
+    if (!isBuzzMode && !isDirectMode && word) {
       var padBtns = pDom.quickPadsWrap.querySelectorAll('.answer-pad');
       var padsActive = (
         matchState.phase === PHASES.WORD_ACTIVE &&
@@ -738,17 +959,26 @@
     }
   }
 
-  function buildMaskedWordTilesHtml(word, revealIndices, flashIdx) {
+  function buildMaskedWordTilesHtml(word, revealIndices, flashIdx, typedLetters) {
     var html = '';
+    var cursorPlaced = false;
     for (var i = 0; i < word.word.length; i++) {
-      var isBlank = word.blankIndices.indexOf(i) !== -1;
+      var blankPos = word.blankIndices.indexOf(i);
+      var isBlank = blankPos !== -1;
       var isGlobal = word.globalRevealedIndices.indexOf(i) !== -1;
       var isExtra = revealIndices && revealIndices.indexOf(i) !== -1;
       var isRevealed = !isBlank || isGlobal || isExtra;
-      var ch = isRevealed ? word.word[i] : '';
+      var typedChar = (isBlank && !isRevealed && Array.isArray(typedLetters)) ? typedLetters[blankPos] : null;
+      var ch = isRevealed ? word.word[i] : (typedChar || '');
       var cls = 'letter-box';
       if (isBlank && !isRevealed) {
         cls += ' is-blank';
+        if (typedChar) {
+          cls += ' is-filled';
+        } else if (!cursorPlaced && Array.isArray(typedLetters)) {
+          cls += ' is-active-blank';
+          cursorPlaced = true;
+        }
         if (flashIdx === i) {
           cls += ' is-counter-flash';
         }
@@ -758,6 +988,114 @@
       html += '<span class="' + cls + '">' + escapeHtml(ch || '_') + '</span>';
     }
     return html;
+  }
+
+  function resetDirectTyping(word) {
+    if (uiState.directTyping.wrongTimerId) {
+      clearTimeout(uiState.directTyping.wrongTimerId);
+      uiState.directTyping.wrongTimerId = null;
+    }
+    var count = word && Array.isArray(word.blankIndices) ? word.blankIndices.length : 0;
+    uiState.directTyping.wordId = word ? word.id : null;
+    uiState.directTyping.typedLetters = new Array(count).fill(null);
+  }
+
+  function isDirectBlankRevealed(matchState, word, blankPos) {
+    var idx = word.blankIndices[blankPos];
+    if (word.globalRevealedIndices.indexOf(idx) !== -1) return true;
+    var p0 = matchState.players && matchState.players[0];
+    if (p0 && Array.isArray(p0.revealedExtraIndices) && p0.revealedExtraIndices.indexOf(idx) !== -1) return true;
+    return false;
+  }
+
+  function isDirectWordComplete(matchState, word) {
+    for (var i = 0; i < word.blankIndices.length; i++) {
+      if (!isDirectBlankRevealed(matchState, word, i) && !uiState.directTyping.typedLetters[i]) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function buildDirectGuessString(matchState, word) {
+    var out = [];
+    for (var i = 0; i < word.blankIndices.length; i++) {
+      if (!isDirectBlankRevealed(matchState, word, i)) {
+        var ch = uiState.directTyping.typedLetters[i];
+        if (!ch) return '';
+        out.push(ch);
+      }
+    }
+    return out.join('');
+  }
+
+  function typeDirectLetter(letter) {
+    var Engine = WSD.Engine;
+    var matchState = Engine ? Engine.getMatchState() : null;
+    if (!matchState || !matchState.word || matchState.phase !== WSD.State.PHASES.WORD_ACTIVE) return;
+    var p0 = matchState.players[0];
+    if (!p0 || p0.frozenMs > 0 || p0.lockoutMs > 0) return;
+
+    var word = matchState.word;
+    if (uiState.directTyping.wordId !== word.id) {
+      resetDirectTyping(word);
+    }
+    var ch = String(letter || '').trim().toUpperCase();
+    if (ch.length !== 1 || ch < 'A' || ch > 'Z') return;
+
+    for (var i = 0; i < word.blankIndices.length; i++) {
+      if (!isDirectBlankRevealed(matchState, word, i) && !uiState.directTyping.typedLetters[i]) {
+        uiState.directTyping.typedLetters[i] = ch;
+        uiState.hudCache.wordKey = '';
+        if (isDirectWordComplete(matchState, word)) {
+          submitDirectGuessNow();
+        }
+        return;
+      }
+    }
+  }
+
+  function backspaceDirectLetter() {
+    var Engine = WSD.Engine;
+    var matchState = Engine ? Engine.getMatchState() : null;
+    if (!matchState || !matchState.word) return;
+    var word = matchState.word;
+    if (uiState.directTyping.wordId !== word.id) return;
+
+    for (var i = word.blankIndices.length - 1; i >= 0; i--) {
+      if (!isDirectBlankRevealed(matchState, word, i) && uiState.directTyping.typedLetters[i]) {
+        uiState.directTyping.typedLetters[i] = null;
+        uiState.hudCache.wordKey = '';
+        return;
+      }
+    }
+  }
+
+  function submitDirectGuessNow() {
+    var Engine = WSD.Engine;
+    var matchState = Engine ? Engine.getMatchState() : null;
+    if (!matchState || !matchState.word) return;
+    var guess = buildDirectGuessString(matchState, matchState.word);
+    if (!guess) return;
+    Engine.submitDirectGuess(0, guess, performance.now());
+  }
+
+  function triggerWordLettersWrongShake(onClear) {
+    if (dom.wordLetters) {
+      dom.wordLetters.classList.remove('is-wrong');
+      void dom.wordLetters.offsetWidth;
+      dom.wordLetters.classList.add('is-wrong');
+    }
+    if (dom.wordCard) {
+      dom.wordCard.classList.remove('is-wrong');
+      void dom.wordCard.offsetWidth;
+      dom.wordCard.classList.add('is-wrong');
+    }
+    setTimeout(function () {
+      if (dom.wordLetters) dom.wordLetters.classList.remove('is-wrong');
+      if (dom.wordCard) dom.wordCard.classList.remove('is-wrong');
+      if (typeof onClear === 'function') onClear();
+    }, 450);
   }
 
   function buildPlayerMaskedString(playerIdx) {
@@ -846,17 +1184,24 @@
     }
 
     // Masked Word letter boxes (global state) + private Reveal split if either player used Reveal
+    var isDirectMode = matchState.mode === 'qwerty_direct';
+    if (isDirectMode && uiState.directTyping.wordId !== word.id) {
+      resetDirectTyping(word);
+    }
     var p1Rev = matchState.players[0].revealedExtraIndices.join(',');
     var p2Rev = matchState.players[1].revealedExtraIndices.join(',');
     var globalRev = word.globalRevealedIndices.join(',');
     var flashIdx = matchState.phase === PHASES.BUZZ_COUNTER ? word.counterFlashIndex : null;
-    var wordKey = word.id + ':' + globalRev + ':' + flashIdx + ':' + p1Rev + ':' + p2Rev;
+    var typedSig = isDirectMode ? uiState.directTyping.typedLetters.map(function (c) { return c || '_'; }).join('') : '';
+    var wordKey = word.id + ':' + globalRev + ':' + flashIdx + ':' + p1Rev + ':' + p2Rev + ':' + typedSig;
 
     if (cache.wordKey !== wordKey) {
       cache.wordKey = wordKey;
-      dom.wordLetters.innerHTML = buildMaskedWordTilesHtml(word, null, flashIdx);
+      var p0Reveal = isDirectMode ? matchState.players[0].revealedExtraIndices : null;
+      var typedArr = isDirectMode ? uiState.directTyping.typedLetters : null;
+      dom.wordLetters.innerHTML = buildMaskedWordTilesHtml(word, p0Reveal, flashIdx, typedArr);
 
-      var hasSplitReveal = p1Rev !== '' || p2Rev !== '';
+      var hasSplitReveal = !isDirectMode && (p1Rev !== '' || p2Rev !== '');
       dom.wordRevealSplit.hidden = !hasSplitReveal;
       if (hasSplitReveal) {
         var splitHtml = '';
@@ -968,6 +1313,7 @@
           uiState.countdownFightMs = 450;
           break;
         case 'WORD_START':
+          resetDirectTyping(p.word);
           if (p.hasCrate) {
             WSD.Audio.play('crate');
             showToast('🎁 Mystery Crate dropped! Solve fast to claim!', 'crate');
@@ -981,7 +1327,16 @@
           break;
         case 'STRIKE_WRONG':
           WSD.Audio.play('wrong');
-          triggerPadWobble(p.playerIdx, p.optionIdx);
+          if (matchState && matchState.mode === 'qwerty_direct') {
+            triggerWordLettersWrongShake(function () {
+              if (matchState.word) {
+                resetDirectTyping(matchState.word);
+                uiState.hudCache.wordKey = '';
+              }
+            });
+          } else {
+            triggerPadWobble(p.playerIdx, p.optionIdx);
+          }
           break;
         case 'BUZZ_IN':
         case 'BUZZ_COUNTER_START':
@@ -1510,6 +1865,415 @@
     }
   }
 
+  // ==================== ONLINE 1v1 ARENA & RESULTS ====================
+  function startOnlineCountdown(countdownMs) {
+    uiState.online.countdownTotalMs = countdownMs || 2400;
+    uiState.online.countdownMs = countdownMs || 2400;
+    uiState.online.countdownLastBeat = 0;
+    uiState.online.countdownFightMs = 0;
+    uiState.online.bannerText = '';
+    uiState.online.bannerMs = 0;
+    uiState.hudCache = {};
+  }
+
+  function finishOnlineCountdown() {
+    if (uiState.online.countdownMs > 0 || uiState.online.countdownLastBeat > 0) {
+      uiState.online.countdownMs = 0;
+      uiState.online.countdownLastBeat = 0;
+      uiState.online.countdownFightMs = 450;
+      if (WSD.Audio && typeof WSD.Audio.play === 'function') {
+        WSD.Audio.play('fight');
+      }
+    }
+  }
+
+  function showOnlineBanner(text, durationMs) {
+    uiState.online.bannerText = text || '';
+    uiState.online.bannerMs = durationMs || 1800;
+  }
+
+  function triggerOnlineWrongShake() {
+    if (uiState.online.wrongTimerId) {
+      clearTimeout(uiState.online.wrongTimerId);
+    }
+    if (dom.wordLetters) {
+      dom.wordLetters.classList.remove('is-wrong');
+      void dom.wordLetters.offsetWidth;
+      dom.wordLetters.classList.add('is-wrong');
+    }
+    if (dom.wordCard) {
+      dom.wordCard.classList.remove('is-wrong');
+      void dom.wordCard.offsetWidth;
+      dom.wordCard.classList.add('is-wrong');
+    }
+    uiState.online.wrongTimerId = setTimeout(function () {
+      uiState.online.wrongTimerId = null;
+      if (dom.wordLetters) dom.wordLetters.classList.remove('is-wrong');
+      if (dom.wordCard) dom.wordCard.classList.remove('is-wrong');
+      if (WSD.Net && typeof WSD.Net.clearTyped === 'function') {
+        WSD.Net.clearTyped();
+      }
+    }, 450);
+  }
+
+  function triggerOnlineHitFlash(targetIdx) {
+    if (targetIdx === 0 || targetIdx === 1) {
+      uiState.online.hitFlashMs[targetIdx] = 420;
+    }
+  }
+
+  function triggerOnlineHealFlash(playerIdx) {
+    if (playerIdx === 0 || playerIdx === 1) {
+      uiState.online.healFlashMs[playerIdx] = 420;
+    }
+  }
+
+  function buildOnlineWordTilesHtml(cw) {
+    if (!cw) return '';
+    var len = cw.length || (cw.pattern ? cw.pattern.length : 0);
+    var blankIndices = Array.isArray(cw.blankIndices) ? cw.blankIndices : [];
+    var revealedIndices = Array.isArray(cw.revealedIndices) ? cw.revealedIndices : [];
+    var privateReveals = cw.privateReveals || {};
+    var typedLetters = Array.isArray(cw.typedLetters) ? cw.typedLetters : [];
+    var pattern = Array.isArray(cw.pattern) ? cw.pattern : [];
+
+    var html = '';
+    var cursorPlaced = false;
+
+    for (var i = 0; i < len; i++) {
+      var blankPos = blankIndices.indexOf(i);
+      var isBlank = blankPos !== -1;
+      var patCh = pattern[i] || null;
+      var privCh = privateReveals[i] || null;
+      var isGlobalRev = revealedIndices.indexOf(i) !== -1;
+      var isRevealed = !isBlank || isGlobalRev || Boolean(patCh) || Boolean(privCh);
+      var typedCh = (!isRevealed && blankPos !== -1) ? typedLetters[blankPos] : null;
+      var displayCh = patCh || privCh || typedCh || '';
+
+      var cls = 'letter-box';
+      if (isBlank && !isRevealed) {
+        cls += ' is-blank';
+        if (typedCh) {
+          cls += ' is-filled';
+        } else if (!cursorPlaced) {
+          cls += ' is-active-blank';
+          cursorPlaced = true;
+        }
+      } else if (isBlank && isRevealed) {
+        cls += ' is-revealed-blank';
+      }
+
+      html += '<span class="' + cls + '">' + escapeHtml(displayCh || '_') + '</span>';
+    }
+    return html;
+  }
+
+  function renderOnlinePlayerHud(pIdx, roomState, myIdx, cw) {
+    var players = Array.isArray(roomState.players) ? roomState.players : [];
+    var player = players[pIdx];
+    var pDom = dom.players[pIdx];
+    if (!player || !pDom) return;
+
+    var cache = uiState.hudCache['online_p' + pIdx] || (uiState.hudCache['online_p' + pIdx] = {});
+    var maxHearts = WSD.State ? WSD.State.CONSTANTS.MAX_HEARTS : 5;
+    var isLocal = pIdx === myIdx;
+
+    var displayName = player.name + (isLocal ? ' (You)' : '');
+    if (cache.name !== displayName) {
+      cache.name = displayName;
+      pDom.name.textContent = displayName;
+    }
+
+    var titleItem = WSD.State ? WSD.State.getCatalogItem('titles', player.title) : null;
+    var titleName = titleItem ? titleItem.name : 'Word Rookie';
+    if (cache.title !== titleName) {
+      cache.title = titleName;
+      pDom.title.textContent = titleName;
+    }
+
+    if (pDom.botBadge) {
+      pDom.botBadge.hidden = true;
+    }
+
+    var targetSets = roomState.setsToWin || 2;
+    var setsKey = player.setsWon + '/' + targetSets;
+    if (cache.setsKey !== setsKey) {
+      cache.setsKey = setsKey;
+      pDom.sets.innerHTML = renderSetPipsHtml(player.setsWon || 0, targetSets);
+    }
+
+    var hitFlash = uiState.online.hitFlashMs[pIdx] || 0;
+    var healFlash = uiState.online.healFlashMs[pIdx] || 0;
+    var heartsKey = player.hearts + ':' + (player.heartStyle || 'ruby') + ':' + (hitFlash > 0 ? 1 : 0);
+    if (cache.heartsKey !== heartsKey) {
+      cache.heartsKey = heartsKey;
+      pDom.hearts.className = 'hearts-row heart-style-' + (player.heartStyle || 'ruby');
+      pDom.hearts.innerHTML = renderHeartsHtml(player.hearts, maxHearts, hitFlash);
+    }
+
+    if (cache.streak !== player.streak) {
+      cache.streak = player.streak;
+      pDom.streak.hidden = !(player.streak >= 1);
+      if (player.streak >= 1) {
+        pDom.streak.textContent = '🔥 ' + player.streak;
+        pDom.streak.classList.toggle('is-hot', player.streak >= 2);
+      }
+    }
+
+    var frozenMs = player.freezeUntil ? Math.max(0, player.freezeUntil - Date.now()) : 0;
+    pDom.hud.classList.toggle('is-hit-flash', hitFlash > 0);
+    pDom.hud.classList.toggle('is-heal-flash', healFlash > 0);
+    pDom.hud.classList.toggle('is-frozen', frozenMs > 0);
+    pDom.hud.classList.toggle('is-locked', false);
+
+    var frozenTenth = Math.ceil(frozenMs / 100);
+    var buffKey = (player.doubleThrowActive ? 'D' : '') + '|' + (player.shieldActive ? 'S' : '') + '|' + frozenTenth;
+    if (cache.buffKey !== buffKey) {
+      cache.buffKey = buffKey;
+      var buffsHtml = '';
+      if (player.doubleThrowActive) buffsHtml += '<span class="buff-pill buff-double">💥 2x THROW</span>';
+      if (player.shieldActive) buffsHtml += '<span class="buff-pill buff-shield">🛡️ SHIELD</span>';
+      if (frozenMs > 0) buffsHtml += '<span class="buff-pill buff-frozen">❄️ FROZEN ' + formatSec(frozenMs) + '</span>';
+      pDom.buffs.innerHTML = buffsHtml;
+    }
+
+    var overlayMsg = frozenMs > 0 ? ('❄️ FROZEN ' + formatSec(frozenMs)) : '';
+    if (cache.overlayMsg !== overlayMsg) {
+      cache.overlayMsg = overlayMsg;
+      pDom.statusOverlay.hidden = !overlayMsg;
+      pDom.statusOverlay.textContent = overlayMsg;
+      pDom.statusOverlay.className = 'player-status-overlay' + (frozenMs > 0 ? ' is-frozen' : '');
+    }
+
+    var slots = Array.isArray(player.powerups) ? player.powerups : [];
+    var canActivate = isLocal && roomState.phase === 'WORD_ACTIVE' && frozenMs <= 0 && Boolean(cw);
+    var keyLabels = isLocal ? ['1', '2'] : ['', ''];
+
+    for (var s = 0; s < 2; s++) {
+      var pId = slots[s] || null;
+      var slotDisabled = !pId || !canActivate;
+      var slotKey = String(pId) + ':' + keyLabels[s] + ':' + (slotDisabled ? '1' : '0');
+      if (cache['slot' + s] !== slotKey) {
+        cache['slot' + s] = slotKey;
+        var btn = pDom.slots[s];
+        btn.disabled = slotDisabled;
+        btn.classList.toggle('is-empty', !pId);
+        var keyBadge = keyLabels[s] ? '<kbd class="powerup-key">' + keyLabels[s] + '</kbd>' : '';
+        if (pId) {
+          var pItem = WSD.State ? WSD.State.getCatalogItem('powerups', pId) : null;
+          btn.title = pItem ? (pItem.name + ': ' + pItem.description) : pId;
+          btn.innerHTML =
+            '<img src="' + (pItem ? pItem.asset : '') + '" alt="' + escapeHtml(pItem ? pItem.name : pId) + '" class="powerup-icon">' +
+            '<span class="powerup-name">' + escapeHtml(pItem ? pItem.badge : pId) + '</span>' +
+            keyBadge;
+        } else {
+          btn.title = 'Empty Power-Up Slot';
+          btn.innerHTML = '<span class="powerup-empty">Empty</span>' + keyBadge;
+        }
+      }
+    }
+
+    if (cache.onlineControlsHidden !== true) {
+      cache.onlineControlsHidden = true;
+      pDom.quickPadsWrap.hidden = true;
+      pDom.buzzWrap.hidden = true;
+    }
+  }
+
+  function updateOnlineHud(dtMs) {
+    if (uiState.currentScreen !== 'PLAYING' && uiState.currentScreen !== 'COUNTDOWN') return;
+    var Net = WSD.Net;
+    if (!Net) return;
+    var roomState = Net.getRoomState();
+    if (!roomState) return;
+    var myIdx = Net.getPlayerIdx();
+    var cw = Net.getCurrentWord();
+    var cache = uiState.hudCache;
+    var safeDt = dtMs || 0;
+
+    for (var i = 0; i < 2; i++) {
+      if (uiState.online.hitFlashMs[i] > 0) {
+        uiState.online.hitFlashMs[i] = Math.max(0, uiState.online.hitFlashMs[i] - safeDt);
+      }
+      if (uiState.online.healFlashMs[i] > 0) {
+        uiState.online.healFlashMs[i] = Math.max(0, uiState.online.healFlashMs[i] - safeDt);
+      }
+    }
+
+    if (uiState.online.countdownMs > 0) {
+      uiState.online.countdownMs = Math.max(0, uiState.online.countdownMs - safeDt);
+      var total = Math.max(1, uiState.online.countdownTotalMs);
+      var beat = Math.ceil((uiState.online.countdownMs / total) * 3);
+      beat = Math.max(1, Math.min(3, beat));
+      if (beat !== uiState.online.countdownLastBeat && uiState.online.countdownMs > 0) {
+        uiState.online.countdownLastBeat = beat;
+        if (WSD.Audio && typeof WSD.Audio.play === 'function') {
+          WSD.Audio.play('countdown', { step: beat });
+        }
+      }
+      if (uiState.online.countdownMs <= 0) {
+        finishOnlineCountdown();
+      }
+    } else if (uiState.online.countdownFightMs > 0) {
+      uiState.online.countdownFightMs = Math.max(0, uiState.online.countdownFightMs - safeDt);
+    }
+
+    if (uiState.online.bannerMs > 0) {
+      uiState.online.bannerMs = Math.max(0, uiState.online.bannerMs - safeDt);
+      if (uiState.online.bannerMs <= 0) {
+        uiState.online.bannerText = '';
+      }
+    }
+
+    if (cache.onlineArenaInit !== true) {
+      cache.onlineArenaInit = true;
+      if (dom.qwertyKeyboard) dom.qwertyKeyboard.hidden = false;
+      if (dom.buzzTypingPanel) dom.buzzTypingPanel.hidden = true;
+      if (dom.wordRevealSplit) dom.wordRevealSplit.hidden = true;
+      if (dom.btnFlipP2) dom.btnFlipP2.hidden = true;
+      if (dom.arenaRoomPill) {
+        dom.arenaRoomPill.hidden = false;
+        dom.arenaRoomPill.textContent = 'ROOM: ' + (roomState.code || Net.getRoomCode() || '----');
+      }
+    }
+
+    var setText = 'SET ' + (roomState.currentSet || 1) + ' • BEST OF ' + (roomState.bestOf || 3);
+    if (cache.setText !== setText) {
+      cache.setText = setText;
+      dom.arenaSetIndicator.textContent = setText;
+    }
+
+    var countdownText = '';
+    if (roomState.phase === 'COUNTDOWN' && uiState.online.countdownMs > 0) {
+      countdownText = String(uiState.online.countdownLastBeat || 3);
+    } else if (uiState.online.countdownFightMs > 0) {
+      countdownText = 'FIGHT!';
+    }
+    if (cache.countdownText !== countdownText) {
+      cache.countdownText = countdownText;
+      dom.arenaCountdownOverlay.hidden = !countdownText;
+      if (countdownText) {
+        dom.arenaCountdownText.textContent = countdownText;
+        dom.arenaCountdownText.classList.toggle('is-fight', countdownText === 'FIGHT!');
+      }
+    }
+
+    var bannerText = uiState.online.bannerText || '';
+    if (cache.bannerText !== bannerText) {
+      cache.bannerText = bannerText;
+      dom.arenaBannerOverlay.hidden = !bannerText;
+      dom.arenaBannerText.textContent = bannerText;
+    }
+
+    renderOnlinePlayerHud(0, roomState, myIdx, cw);
+    renderOnlinePlayerHud(1, roomState, myIdx, cw);
+
+    if (!cw) return;
+
+    var metaKey = cw.wordId + ':' + cw.tier + ':' + (cw.hasCrate ? 1 : 0) + ':' + cw.revealedIndices.length;
+    if (cache.metaKey !== metaKey) {
+      cache.metaKey = metaKey;
+      dom.wordCategoryPill.textContent = cw.category;
+      dom.wordTierPill.textContent = 'Tier ' + cw.tier;
+      dom.wordTierPill.className = 'meta-pill tier-pill tier-' + cw.tier;
+      dom.wordCratePill.hidden = !cw.hasCrate;
+      dom.wordSuddenBadge.hidden = cw.revealedIndices.length === 0;
+      dom.wordHint.textContent = cw.hint ? ('Hint: ' + cw.hint) : '';
+    }
+
+    var timerTenth = Math.ceil(Math.max(0, cw.remainingMs) / 100);
+    var maxTimer = Math.max(1, cw.timeLimitMs || 14000);
+    var timerPct = Math.max(0, Math.min(100, Math.round((cw.remainingMs / maxTimer) * 100)));
+    var timerKey = timerTenth + ':' + timerPct;
+    if (cache.timerKey !== timerKey) {
+      cache.timerKey = timerKey;
+      dom.wordTimerFill.style.width = timerPct + '%';
+      dom.wordTimerFill.classList.toggle('is-danger', timerPct <= 25);
+      dom.wordTimerText.textContent = formatSec(cw.remainingMs);
+    }
+
+    var typedSig = cw.typedLetters.map(function (c) { return c || '_'; }).join('');
+    var privSig = Object.keys(cw.privateReveals || {}).sort().map(function (k) { return k + '=' + cw.privateReveals[k]; }).join(',');
+    var wordKey = cw.wordId + ':' + cw.revealedIndices.join(',') + ':' + privSig + ':' + typedSig;
+    if (cache.wordKey !== wordKey) {
+      cache.wordKey = wordKey;
+      dom.wordLetters.innerHTML = buildOnlineWordTilesHtml(cw);
+    }
+  }
+
+  function renderOnlineResults(msg, storageReward) {
+    var roomState = msg.roomState || (WSD.Net ? WSD.Net.getRoomState() : null) || {};
+    var players = Array.isArray(roomState.players) ? roomState.players : [];
+    var winnerIdx = typeof msg.winnerIdx === 'number' ? msg.winnerIdx : 0;
+    var loserIdx = typeof msg.loserIdx === 'number' ? msg.loserIdx : (1 - winnerIdx);
+    var myIdx = WSD.Net ? WSD.Net.getPlayerIdx() : 0;
+    var winner = players[winnerIdx] || { name: 'Winner' };
+    var loser = players[loserIdx] || { name: 'Loser' };
+    var reward = storageReward || {};
+    var setsWon = Array.isArray(msg.setsWon) ? msg.setsWon : [players[0] ? players[0].setsWon : 0, players[1] ? players[1].setsWon : 0];
+
+    if (dom.resultsWinnerBanner) {
+      dom.resultsWinnerBanner.textContent = winner.name + (winnerIdx === myIdx ? ' (You) Win!' : ' Wins!');
+    }
+    if (dom.resultsSetScore) {
+      dom.resultsSetScore.textContent = setsWon[0] + ' - ' + setsWon[1];
+    }
+
+    if (dom.resultsCoinsBreakdown) {
+      var coinParts = ['+' + (reward.baseCoinsEarned || 0) + ' Match'];
+      if (reward.streakBonusCoins > 0) coinParts.push('+' + reward.streakBonusCoins + ' Streak');
+      dom.resultsCoinsBreakdown.textContent = '+' + (reward.coinsEarned || 0) + ' Coins (' + coinParts.join(' · ') + ')';
+    }
+    if (dom.resultsXpBreakdown) {
+      dom.resultsXpBreakdown.textContent = '+' + (reward.xpEarned || 0) + ' XP' + (reward.leveledUp ? ' — LEVEL UP!' : '');
+    }
+    if (dom.resultsLevelPill) {
+      dom.resultsLevelPill.textContent = 'Lv.' + (reward.newLevel || 1);
+    }
+    if (dom.resultsStreakPill) {
+      var wStreak = reward.winnerStreak || 0;
+      dom.resultsStreakPill.hidden = wStreak < 1;
+      dom.resultsStreakPill.textContent = '🔥 ' + wStreak + ' Win Streak';
+    }
+    if (dom.resultsTitlesUnlocked) {
+      var titles = reward.newlyUnlockedTitles || [];
+      dom.resultsTitlesUnlocked.hidden = titles.length === 0;
+      if (titles.length > 0 && WSD.State) {
+        var names = titles.map(function (id) {
+          var item = WSD.State.getCatalogItem('titles', id);
+          return item ? item.name : id;
+        });
+        dom.resultsTitlesUnlocked.innerHTML = '🎖️ New Title Unlocked: <strong>' + escapeHtml(names.join(', ')) + '</strong>';
+      }
+    }
+
+    var canPickRematch = (myIdx === loserIdx || myIdx === 0);
+    if (dom.resultsRematchPrompt) {
+      dom.resultsRematchPrompt.textContent = canPickRematch
+        ? (loser.name + ' Picks Next Category for Rematch!')
+        : ('Waiting for ' + loser.name + ' to pick next category...');
+    }
+
+    if (dom.resultsRematchCategories) {
+      var picks = Array.isArray(msg.rematchCategories) && msg.rematchCategories.length > 0
+        ? msg.rematchCategories.slice()
+        : (WSD.State ? WSD.State.CATEGORIES.slice(0, 3).concat(['All']) : ['All']);
+      var btnsHtml = '';
+      for (var k = 0; k < picks.length; k++) {
+        var cat = picks[k];
+        var label = cat === 'All' ? 'All Categories' : cat;
+        var cls = cat === 'All' ? 'btn btn-secondary' : 'btn btn-primary';
+        btnsHtml += '<button type="button" class="' + cls + '" data-action="online-rematch-category" data-category="' + escapeHtml(cat) + '"' + (canPickRematch ? '' : ' disabled') + '>' + escapeHtml(label) + '</button>';
+      }
+      dom.resultsRematchCategories.innerHTML = btnsHtml;
+    }
+
+    showScreen('RESULTS');
+    if (WSD.Renderer && typeof WSD.Renderer.startConfetti === 'function' && dom.confettiCanvas) {
+      WSD.Renderer.startConfetti(dom.confettiCanvas);
+    }
+  }
+
   WSD.UI = {
     uiState: uiState,
     init: init,
@@ -1517,6 +2281,9 @@
     getCurrentScreen: getCurrentScreen,
     getSetupConfig: getSetupConfig,
     setSetupOption: setSetupOption,
+    setLobbyOption: setLobbyOption,
+    getLobbyLoadout: getLobbyLoadout,
+    renderLobby: renderLobby,
     setShopTab: setShopTab,
     setShopTarget: setShopTarget,
     renderMenu: renderMenu,
@@ -1529,13 +2296,25 @@
     updateDailyHud: updateDailyHud,
     showDailyResults: showDailyResults,
     renderResults: renderResults,
+    renderOnlineResults: renderOnlineResults,
     updateHud: updateHud,
+    updateOnlineHud: updateOnlineHud,
+    startOnlineCountdown: startOnlineCountdown,
+    finishOnlineCountdown: finishOnlineCountdown,
+    showOnlineBanner: showOnlineBanner,
+    triggerOnlineWrongShake: triggerOnlineWrongShake,
+    triggerOnlineHitFlash: triggerOnlineHitFlash,
+    triggerOnlineHealFlash: triggerOnlineHealFlash,
+    typeDirectLetter: typeDirectLetter,
+    backspaceDirectLetter: backspaceDirectLetter,
+    submitDirectGuessNow: submitDirectGuessNow,
     onEngineEvent: onEngineEvent,
     onDailyEvent: onDailyEvent,
     showPauseModal: showPauseModal,
     showResetModal: showResetModal,
     showToast: showToast,
     updateAudioButtons: updateAudioButtons,
+    updateFullscreenButtons: updateFullscreenButtons,
     toggleFlipP2: toggleFlipP2
   };
 })(typeof window !== 'undefined' ? window : globalThis);

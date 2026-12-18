@@ -88,10 +88,29 @@
     { recoilMs: 0, recoilDir: 1, lungeMs: 0, wobbleMs: 0, jumpMs: 0, freezeBurstMs: 0 }
   ];
 
+  var ARENA_ALIASES = {
+    playground: 'playground',
+    sunny_park: 'playground',
+    volcano: 'volcano',
+    volcano_dojo: 'volcano',
+    space: 'space',
+    space_deck: 'space',
+    candy: 'candy',
+    candy_castle: 'candy'
+  };
+
+  function resolveArenaId(arenaId) {
+    return ARENA_ALIASES[arenaId] || 'playground';
+  }
+
   var activeSplat = null;
   var particles = [];
   var popups = [];
   var ambientParticles = [];
+  var clouds = [];
+  var stars = [];
+  var shootingStar = null;
+  var shootingStarTimerMs = 2200;
   var mainConfetti = [];
   var localProjectileFallback = null;
 
@@ -177,16 +196,20 @@
   }
 
   function getFighterAnchor(playerIdx) {
-    var x = playerIdx === 0 ? viewWidth * 0.16 : viewWidth * 0.84;
-    var y = viewHeight * 0.78;
-    var size = clamp(Math.min(viewWidth * 0.22, viewHeight * 0.36), 88, 224);
+    var isMobile = viewWidth < 768;
+    var x = playerIdx === 0 ? viewWidth * 0.14 : viewWidth * 0.86;
+    var y = isMobile ? viewHeight * 0.58 : viewHeight * 0.66;
+    var size = isMobile
+      ? clamp(Math.min(viewWidth * 0.24, viewHeight * 0.22), 72, 130)
+      : clamp(Math.min(viewWidth * 0.18, viewHeight * 0.30), 92, 210);
     return { x: x, y: y, size: size };
   }
 
   function getCrateAnchor() {
+    var isMobile = viewWidth < 768;
     return {
       x: viewWidth * 0.5,
-      y: viewHeight * 0.64
+      y: isMobile ? viewHeight * 0.52 : viewHeight * 0.56
     };
   }
 
@@ -277,10 +300,15 @@
     if (!canvas) {
       return;
     }
+    var isBg = canvas.id === 'bg-canvas';
     var target = canvas.parentElement || canvas;
-    var rect = target.getBoundingClientRect ? target.getBoundingClientRect() : null;
-    var w = rect && rect.width > 0 ? rect.width : (canvas.clientWidth || 1280);
-    var h = rect && rect.height > 0 ? rect.height : (canvas.clientHeight || 720);
+    var rect = (!isBg && target.getBoundingClientRect) ? target.getBoundingClientRect() : null;
+    var w = isBg
+      ? (root.innerWidth || canvas.clientWidth || 1280)
+      : (rect && rect.width > 0 ? rect.width : (canvas.clientWidth || root.innerWidth || 1280));
+    var h = isBg
+      ? (root.innerHeight || canvas.clientHeight || 720)
+      : (rect && rect.height > 0 ? rect.height : (canvas.clientHeight || root.innerHeight || 720));
 
     dpr = clamp(typeof root.devicePixelRatio === 'number' ? root.devicePixelRatio : 1, 1, 2.5);
     viewWidth = Math.max(1, w);
@@ -295,11 +323,7 @@
   }
 
   function setArena(arenaId) {
-    if (ARENA_ASSETS[arenaId]) {
-      activeArenaId = arenaId;
-    } else {
-      activeArenaId = 'playground';
-    }
+    activeArenaId = resolveArenaId(arenaId);
   }
 
   function resetEffects() {
@@ -639,28 +663,95 @@
     return anchor.size * 0.5;
   }
 
+  function ensureClouds() {
+    while (clouds.length < 6) {
+      clouds.push({
+        x: Math.random() * (viewWidth + 240) - 120,
+        y: lerp(0.06, 0.28, Math.random()) * viewHeight,
+        scale: lerp(0.65, 1.3, Math.random()),
+        speed: lerp(10, 24, Math.random()),
+        alpha: lerp(0.55, 0.85, Math.random())
+      });
+    }
+  }
+
+  function ensureStars() {
+    while (stars.length < 52) {
+      stars.push({
+        nx: Math.random(),
+        ny: lerp(0.03, 0.68, Math.random()),
+        r: lerp(1.2, 3.2, Math.random()),
+        phase: Math.random() * Math.PI * 2,
+        speed: lerp(1.8, 4.5, Math.random()),
+        glint: Math.random() < 0.28
+      });
+    }
+  }
+
   function updateAmbientParticles(dtSec) {
-    while (ambientParticles.length < 18) {
+    var dtMs = dtSec * 1000;
+    while (ambientParticles.length < 30) {
       ambientParticles.push({
         x: Math.random() * viewWidth,
-        y: Math.random() * viewHeight * 0.82,
-        r: lerp(2, 4.5, Math.random()),
-        speedY: lerp(-18, -6, Math.random()),
-        speedX: (Math.random() - 0.5) * 14,
-        phase: Math.random() * Math.PI * 2
+        y: Math.random() * viewHeight * 0.92,
+        r: lerp(2.2, 5.2, Math.random()),
+        speedY: lerp(-36, -12, Math.random()),
+        speedX: (Math.random() - 0.5) * 20,
+        phase: Math.random() * Math.PI * 2,
+        hueIdx: Math.floor(Math.random() * 4)
       });
     }
     for (var i = 0; i < ambientParticles.length; i++) {
       var a = ambientParticles[i];
-      a.phase += dtSec * 2.2;
-      a.x += (a.speedX + Math.sin(a.phase) * 8) * dtSec;
+      a.phase += dtSec * 2.4;
+      a.x += (a.speedX + Math.sin(a.phase) * 12) * dtSec;
       a.y += a.speedY * dtSec;
-      if (a.y < -10) {
-        a.y = viewHeight * 0.84;
+      if (a.y < -14) {
+        a.y = viewHeight * 0.96;
         a.x = Math.random() * viewWidth;
       }
-      if (a.x < -10) a.x = viewWidth + 10;
-      if (a.x > viewWidth + 10) a.x = -10;
+      if (a.x < -14) a.x = viewWidth + 14;
+      if (a.x > viewWidth + 14) a.x = -14;
+    }
+
+    ensureClouds();
+    for (var c = 0; c < clouds.length; c++) {
+      var cl = clouds[c];
+      cl.x += cl.speed * dtSec;
+      if (cl.x > viewWidth + 180) {
+        cl.x = -180;
+        cl.y = lerp(0.06, 0.28, Math.random()) * viewHeight;
+      }
+    }
+
+    ensureStars();
+    for (var s = 0; s < stars.length; s++) {
+      stars[s].phase += stars[s].speed * dtSec;
+    }
+
+    if (activeArenaId === 'space') {
+      if (shootingStar) {
+        shootingStar.elapsedMs += dtMs;
+        shootingStar.x += shootingStar.vx * dtSec;
+        shootingStar.y += shootingStar.vy * dtSec;
+        if (shootingStar.elapsedMs >= shootingStar.durationMs) {
+          shootingStar = null;
+          shootingStarTimerMs = lerp(2800, 5600, Math.random());
+        }
+      } else {
+        shootingStarTimerMs -= dtMs;
+        if (shootingStarTimerMs <= 0) {
+          var fromLeft = Math.random() < 0.6;
+          shootingStar = {
+            x: fromLeft ? lerp(0.08, 0.45, Math.random()) * viewWidth : lerp(0.55, 0.92, Math.random()) * viewWidth,
+            y: lerp(0.05, 0.25, Math.random()) * viewHeight,
+            vx: (fromLeft ? 1 : -1) * lerp(520, 760, Math.random()),
+            vy: lerp(180, 310, Math.random()),
+            elapsedMs: 0,
+            durationMs: 680
+          };
+        }
+      }
     }
   }
 
@@ -772,6 +863,176 @@
     updateAmbientParticles(dtSec);
   }
 
+  function drawFluffyCloud(x, y, scale, alpha) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = '#FFFBEB';
+    ctx.beginPath();
+    ctx.arc(-28, 6, 20, 0, Math.PI * 2);
+    ctx.arc(0, -6, 28, 0, Math.PI * 2);
+    ctx.arc(30, 5, 22, 0, Math.PI * 2);
+    ctx.arc(10, 12, 20, 0, Math.PI * 2);
+    ctx.arc(-14, 12, 18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawArenaAmbientLife(arenaId) {
+    var i, a;
+    if (arenaId === 'playground') {
+      // Soft diagonal sunbeams
+      var beamPulse = 0.75 + Math.sin(animTimeMs * 0.0011) * 0.25;
+      ctx.save();
+      for (var b = 0; b < 3; b++) {
+        var bx = viewWidth * (0.18 + b * 0.26) + Math.sin(animTimeMs * 0.0005 + b) * 24;
+        var beamGrad = ctx.createLinearGradient(bx, 0, bx + 140, viewHeight * 0.72);
+        beamGrad.addColorStop(0, 'rgba(254, 240, 138, ' + (0.16 * beamPulse).toFixed(3) + ')');
+        beamGrad.addColorStop(1, 'rgba(254, 240, 138, 0)');
+        ctx.fillStyle = beamGrad;
+        ctx.beginPath();
+        ctx.moveTo(bx - 36, 0);
+        ctx.lineTo(bx + 54, 0);
+        ctx.lineTo(bx + 210, viewHeight * 0.78);
+        ctx.lineTo(bx + 45, viewHeight * 0.78);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Drifting fluffy clouds
+      for (i = 0; i < clouds.length; i++) {
+        var cl = clouds[i];
+        drawFluffyCloud(cl.x, cl.y, cl.scale, cl.alpha);
+      }
+
+      // Warm sunlit motes
+      ctx.fillStyle = 'rgba(255, 251, 235, 0.42)';
+      for (i = 0; i < ambientParticles.length; i++) {
+        a = ambientParticles[i];
+        ctx.beginPath();
+        ctx.arc(a.x, a.y, a.r * 0.75, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      return;
+    }
+
+    if (arenaId === 'volcano') {
+      // Pulsing lava glow along the bottom edge
+      var lavaPulse = 0.55 + Math.sin(animTimeMs * 0.0028) * 0.25;
+      var lavaGrad = ctx.createLinearGradient(0, viewHeight * 0.68, 0, viewHeight);
+      lavaGrad.addColorStop(0, 'rgba(249, 115, 22, 0)');
+      lavaGrad.addColorStop(0.65, 'rgba(249, 115, 22, ' + (0.18 * lavaPulse).toFixed(3) + ')');
+      lavaGrad.addColorStop(1, 'rgba(239, 68, 68, ' + (0.36 * lavaPulse).toFixed(3) + ')');
+      ctx.fillStyle = lavaGrad;
+      ctx.fillRect(0, viewHeight * 0.68, viewWidth, viewHeight * 0.32);
+
+      // Rising glowing embers
+      for (i = 0; i < ambientParticles.length; i++) {
+        a = ambientParticles[i];
+        var emberAlpha = 0.45 + Math.sin(a.phase * 1.8) * 0.35;
+        ctx.save();
+        ctx.fillStyle = a.hueIdx % 2 === 0
+          ? 'rgba(250, 204, 21, ' + emberAlpha.toFixed(2) + ')'
+          : 'rgba(251, 146, 60, ' + emberAlpha.toFixed(2) + ')';
+        ctx.shadowColor = '#FB923C';
+        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        ctx.arc(a.x, a.y, a.r * 0.85, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      return;
+    }
+
+    if (arenaId === 'space') {
+      // Twinkling stars
+      for (i = 0; i < stars.length; i++) {
+        var st = stars[i];
+        var sx = st.nx * viewWidth;
+        var sy = st.ny * viewHeight;
+        var tw = 0.35 + (Math.sin(st.phase) * 0.5 + 0.5) * 0.65;
+        ctx.save();
+        ctx.globalAlpha = tw;
+        ctx.fillStyle = st.glint ? '#BAE6FD' : '#FFFBEB';
+        if (st.glint && tw > 0.72) {
+          drawStarShape(sx, sy, st.r * 2.1, st.r * 0.55, 4);
+          ctx.fill();
+        } else {
+          ctx.beginPath();
+          ctx.arc(sx, sy, st.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // Occasional shooting star
+      if (shootingStar) {
+        var stProg = clamp(shootingStar.elapsedMs / shootingStar.durationMs, 0, 1);
+        var stAlpha = Math.sin(stProg * Math.PI);
+        ctx.save();
+        ctx.globalAlpha = stAlpha;
+        var tailX = shootingStar.x - shootingStar.vx * 0.14;
+        var tailY = shootingStar.y - shootingStar.vy * 0.14;
+        var trailGrad = ctx.createLinearGradient(tailX, tailY, shootingStar.x, shootingStar.y);
+        trailGrad.addColorStop(0, 'rgba(34, 211, 238, 0)');
+        trailGrad.addColorStop(1, 'rgba(255, 251, 235, 0.95)');
+        ctx.strokeStyle = trailGrad;
+        ctx.lineWidth = 3.5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(tailX, tailY);
+        ctx.lineTo(shootingStar.x, shootingStar.y);
+        ctx.stroke();
+
+        ctx.fillStyle = '#FFFBEB';
+        ctx.beginPath();
+        ctx.arc(shootingStar.x, shootingStar.y, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      return;
+    }
+
+    // candy_castle floating sparkles
+    var candyColors = ['#FFFBEB', '#FACC15', '#F472B6', '#67E8F9'];
+    for (i = 0; i < ambientParticles.length; i++) {
+      a = ambientParticles[i];
+      var spTwinkle = 0.45 + (Math.sin(a.phase * 1.6) * 0.5 + 0.5) * 0.55;
+      ctx.save();
+      ctx.globalAlpha = spTwinkle * 0.85;
+      ctx.fillStyle = candyColors[a.hueIdx % candyColors.length];
+      if (a.hueIdx % 2 === 0) {
+        drawStarShape(a.x, a.y, a.r * 1.45, a.r * 0.45, 4);
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        ctx.arc(a.x, a.y, a.r * 0.78, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawMenuVignette(hasModal) {
+    ctx.save();
+    var scrimAlpha = hasModal ? 0.42 : 0.2;
+    ctx.fillStyle = 'rgba(15, 23, 42, ' + scrimAlpha + ')';
+    ctx.fillRect(0, 0, viewWidth, viewHeight);
+
+    var rad = Math.max(viewWidth, viewHeight) * 0.75;
+    var vig = ctx.createRadialGradient(
+      viewWidth * 0.5, viewHeight * 0.45, rad * 0.25,
+      viewWidth * 0.5, viewHeight * 0.5, rad
+    );
+    vig.addColorStop(0, 'rgba(15, 23, 42, 0)');
+    vig.addColorStop(1, hasModal ? 'rgba(15, 23, 42, 0.45)' : 'rgba(15, 23, 42, 0.34)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, viewWidth, viewHeight);
+    ctx.restore();
+  }
+
   function drawArenaBackdrop(arenaId) {
     var img = getLoadedImage('arena', arenaId);
     var swayX = Math.sin(animTimeMs * 0.00055) * 6;
@@ -780,7 +1041,7 @@
     if (img) {
       var imgW = img.naturalWidth || 1280;
       var imgH = img.naturalHeight || 720;
-      // Cover-fit with 2.5% overscan so subtle parallax never exposes edges
+      // Cover-fit with 3% overscan so subtle parallax never exposes edges
       var scale = Math.max(viewWidth / imgW, viewHeight / imgH) * 1.03;
       var drawW = imgW * scale;
       var drawH = imgH * scale;
@@ -809,17 +1070,7 @@
       ctx.stroke();
     }
 
-    // Subtle atmospheric specks matching arena theme
-    var specColor = arenaId === 'volcano' ? 'rgba(251, 146, 60, 0.35)'
-      : (arenaId === 'space' ? 'rgba(250, 204, 21, 0.4)'
-        : (arenaId === 'candy' ? 'rgba(255, 251, 235, 0.48)' : 'rgba(255, 251, 235, 0.36)'));
-    ctx.fillStyle = specColor;
-    for (var i = 0; i < ambientParticles.length; i++) {
-      var a = ambientParticles[i];
-      ctx.beginPath();
-      ctx.arc(a.x, a.y, a.r, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    drawArenaAmbientLife(arenaId);
   }
 
   function drawRoundedRectPath(x, y, w, h, r) {
@@ -1130,7 +1381,7 @@
     var startY = startAnchor.y - startAnchor.size * 0.52;
     var endX = endAnchor.x;
     var endY = endAnchor.y - endAnchor.size * 0.48;
-    var arcHeight = clamp(viewHeight * 0.26, 65, 160);
+    var arcHeight = clamp(viewHeight * 0.30, 85, 220);
 
     var x = lerp(startX, endX, t);
     var y = lerp(startY, endY, t) - 4 * arcHeight * t * (1 - t);
@@ -1322,6 +1573,14 @@
     }
   }
 
+  function isMatchPhaseActive(matchState) {
+    if (!matchState || !matchState.phase) {
+      return false;
+    }
+    var ph = String(matchState.phase).toUpperCase();
+    return ph === 'COUNTDOWN' || ph === 'PLAYING' || ph === 'PAUSED' || ph === 'SET_END' || ph === 'MATCH_END';
+  }
+
   function render(dtMs, matchState) {
     if (!canvas || !ctx) {
       return;
@@ -1332,16 +1591,18 @@
       updateFx(safeDt, matchState);
     }
 
-    if (matchState && matchState.arena && ARENA_ASSETS[matchState.arena]) {
-      activeArenaId = matchState.arena;
+    if (matchState && matchState.arena) {
+      activeArenaId = resolveArenaId(matchState.arena);
     }
 
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, viewWidth, viewHeight);
 
-    // Apply decaying screen shake to world transform
-    if (shakeMs > 0) {
+    var inMatch = isMatchPhaseActive(matchState);
+
+    // Apply decaying screen shake to world transform during active matches
+    if (inMatch && shakeMs > 0) {
       var decay = clamp(shakeMs / Math.max(1, shakeDurationMs), 0, 1);
       var mag = shakeIntensity * decay;
       var sx = (Math.random() - 0.5) * 2 * mag;
@@ -1350,6 +1611,16 @@
     }
 
     drawArenaBackdrop(activeArenaId);
+
+    if (!inMatch) {
+      var hasModal = Boolean(matchState && matchState.modalOpen);
+      if (!hasModal && typeof document !== 'undefined' && document.querySelector) {
+        hasModal = Boolean(document.querySelector('.modal:not([hidden])'));
+      }
+      drawMenuVignette(hasModal);
+      ctx.restore();
+      return;
+    }
 
     var crateActive = Boolean(matchState && (matchState.crateActive || (matchState.word && matchState.word.hasCrate)));
     if (crateActive) {
@@ -1382,12 +1653,17 @@
       resizeObserver = null;
     }
 
-    canvas = canvasElement || null;
+    var resolvedCanvas = canvasElement || null;
+    if (!resolvedCanvas && typeof document !== 'undefined') {
+      resolvedCanvas = document.getElementById('bg-canvas') || document.getElementById('arena-canvas');
+    }
+
+    canvas = resolvedCanvas;
     ctx = canvas && typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
 
     if (canvas) {
       resize();
-      var observeTarget = canvas.parentElement || canvas;
+      var observeTarget = canvas.id === 'bg-canvas' ? canvas : (canvas.parentElement || canvas);
       if (typeof ResizeObserver !== 'undefined') {
         resizeObserver = new ResizeObserver(function () {
           resize();

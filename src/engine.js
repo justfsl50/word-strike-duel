@@ -924,6 +924,91 @@
     };
   }
 
+  function buildQwertyMode() {
+    var rows = [
+      ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'],
+      ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L'],
+      ['Z', 'X', 'C', 'V', 'B', 'N', 'M']
+    ];
+    return {
+      type: 'qwerty_direct',
+      rows: rows,
+      flat: 'QWERTYUIOPASDFGHJKLZXCVBNM'.split('')
+    };
+  }
+
+  function submitDirectGuess(playerIdx, guessStr, now) {
+    if (!currentMatch) {
+      return { accepted: false, reason: 'no_match' };
+    }
+    var State = getStateModule();
+    var PHASES = State.PHASES;
+
+    if (currentMatch.phase !== PHASES.WORD_ACTIVE) {
+      return { accepted: false, reason: 'phase_locked' };
+    }
+    if (playerIdx !== 0 && playerIdx !== 1) {
+      return { accepted: false, reason: 'invalid_player' };
+    }
+
+    var player = currentMatch.players[playerIdx];
+    if (player.frozenMs > 0) {
+      return { accepted: false, reason: 'frozen' };
+    }
+    if (player.lockoutMs > 0) {
+      return { accepted: false, reason: 'locked' };
+    }
+    if (!currentMatch.word) {
+      return { accepted: false, reason: 'no_word' };
+    }
+
+    var cleanGuess = '';
+    if (Array.isArray(guessStr)) {
+      cleanGuess = guessStr.map(function (c) {
+        return String(c || '').trim().toUpperCase();
+      }).join('');
+    } else if (typeof guessStr === 'string') {
+      cleanGuess = guessStr.replace(/\s+/g, '').toUpperCase();
+    }
+
+    if (!cleanGuess) {
+      return { accepted: false, reason: 'empty_guess' };
+    }
+
+    var word = currentMatch.word;
+    var remaining = getRemainingGlobalBlanks(word);
+    var expectedRemaining = remaining.map(function (idx) {
+      return word.word[idx];
+    }).join('');
+    var expectedAll = word.blankIndices.map(function (idx) {
+      return word.word[idx];
+    }).join('');
+
+    if (
+      cleanGuess === expectedRemaining ||
+      (cleanGuess.length === word.blankIndices.length && cleanGuess === expectedAll)
+    ) {
+      return handleCorrectSolve(playerIdx, now);
+    }
+
+    var cooldownMs = 600;
+    player.lockoutMs = cooldownMs;
+    player.streak = 0;
+    player.wrongAnswers += 1;
+
+    emit('STRIKE_WRONG', {
+      playerIdx: playerIdx,
+      guess: cleanGuess,
+      lockoutMs: cooldownMs
+    });
+
+    return {
+      accepted: true,
+      correct: false,
+      lockoutMs: cooldownMs
+    };
+  }
+
   function activatePowerUp(playerIdx, slotIdx) {
     if (!currentMatch) {
       return { ok: false, reason: 'no_match' };
@@ -1399,6 +1484,8 @@
     typeLetter: typeLetter,
     backspaceLetter: backspaceLetter,
     submitBuzzWord: submitBuzzWord,
+    buildQwertyMode: buildQwertyMode,
+    submitDirectGuess: submitDirectGuess,
     activatePowerUp: activatePowerUp,
     resolveImpact: resolveImpact,
     tick: tick,

@@ -1,10 +1,17 @@
-FROM nginx:alpine
+FROM node:20-alpine
 
-COPY nginx.conf /etc/nginx/conf.d/default.conf
-COPY index.html README.md /usr/share/nginx/html/
-COPY assets /usr/share/nginx/html/assets/
-COPY data /usr/share/nginx/html/data/
-COPY src /usr/share/nginx/html/src/
-COPY styles /usr/share/nginx/html/styles/
+WORKDIR /app
 
-EXPOSE 80
+COPY package.json package-lock.json* ./
+RUN npm install --omit=dev
+
+COPY server.js index.html README.md ./
+COPY assets ./assets
+COPY data ./data
+COPY src ./src
+COPY styles ./styles
+
+ENV PORT=3000
+EXPOSE 3000
+
+CMD ["node", "server.js"]

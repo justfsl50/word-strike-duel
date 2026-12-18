@@ -11,6 +11,239 @@
   var lastFrameMs = 0;
   var musicStarted = false;
 
+  function toggleFullscreen() {
+    var docEl = document.documentElement;
+    var isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+    if (!isFs) {
+      var req = docEl.requestFullscreen || docEl.webkitRequestFullscreen;
+      if (typeof req === 'function') {
+        try {
+          var p = req.call(docEl);
+          if (p && typeof p.catch === 'function') {
+            p.catch(function () {
+              if (WSD.UI) WSD.UI.showToast('Fullscreen was blocked by the browser.', 'info');
+            });
+          }
+        } catch (err) {
+          if (WSD.UI) WSD.UI.showToast('Fullscreen is not available here.', 'info');
+        }
+      }
+    } else {
+      var exit = document.exitFullscreen || document.webkitExitFullscreen;
+      if (typeof exit === 'function') {
+        try {
+          var pe = exit.call(document);
+          if (pe && typeof pe.catch === 'function') {
+            pe.catch(function () {});
+          }
+        } catch (err2) {
+          // Ignore exit errors
+        }
+      }
+    }
+  }
+
+  function joinOnlineRoom(code) {
+    var Net = WSD.Net;
+    var UI = WSD.UI;
+    if (!Net || !UI) return;
+    var cleanCode = String(code || '').trim().toUpperCase();
+    if (cleanCode.length !== 4) {
+      UI.showToast('Enter a 4-letter Room Code!', 'warn');
+      return;
+    }
+    var loadout = UI.getLobbyLoadout();
+    Net.joinRoom(cleanCode, {
+      name: loadout.name,
+      skin: loadout.skin,
+      throwable: loadout.throwable,
+      heartStyle: loadout.heartStyle,
+      title: loadout.title,
+      ready: true
+    }).catch(function (err) {
+      UI.showToast((err && err.message) || 'Could not join room.', 'warn');
+    });
+  }
+
+  function bindNetEvents() {
+    var Net = WSD.Net;
+    var UI = WSD.UI;
+    var Renderer = WSD.Renderer;
+    var Audio = WSD.Audio;
+    var Storage = WSD.Storage;
+    if (!Net) return;
+
+    Net.on('room_created', function (msg) {
+      if (Renderer && msg.roomState && msg.roomState.arena) {
+        Renderer.setArena(msg.roomState.arena);
+      }
+      UI.renderLobby();
+    });
+
+    Net.on('room_joined', function (msg) {
+      if (Renderer && msg.roomState && msg.roomState.arena) {
+        Renderer.setArena(msg.roomState.arena);
+      }
+      UI.showScreen('LOBBY');
+      UI.renderLobby();
+    });
+
+    Net.on('room_update', function (msg) {
+      if (Renderer && msg.roomState && msg.roomState.arena) {
+        Renderer.setArena(msg.roomState.arena);
+      }
+      if (msg.roomState && msg.roomState.phase === 'WAITING' && UI.getCurrentScreen() === 'RESULTS') {
+        UI.showScreen('LOBBY');
+      }
+      UI.renderLobby();
+    });
+
+    Net.on('countdown', function (msg) {
+      if (Renderer) {
+        Renderer.resetEffects();
+        if (msg.roomState && msg.roomState.arena) {
+          Renderer.setArena(msg.roomState.arena);
+        }
+      }
+      if (Audio && typeof Audio.resumeMusic === 'function') {
+        Audio.resumeMusic();
+      }
+      UI.showScreen('COUNTDOWN');
+      UI.startOnlineCountdown(msg.countdownMs || 2400);
+    });
+
+    Net.on('word_active', function (msg) {
+      UI.finishOnlineCountdown();
+      if (UI.getCurrentScreen() !== 'PLAYING') {
+        UI.showScreen('PLAYING');
+      }
+      if (msg.hasCrate) {
+        if (Audio) Audio.play('crate');
+        UI.showToast('🎁 Mystery Crate dropped! Solve fast to claim!', 'crate');
+      }
+    });
+
+    Net.on('sudden_reveal', function () {
+      if (Audio) Audio.play('reveal');
+      UI.showToast('⚡ Sudden Reveal! +5.0s bonus time!', 'info');
+    });
+
+    Net.on('reveal_letter', function () {
+      if (Audio) Audio.play('reveal');
+    });
+
+    Net.on('guess_wrong', function () {
+      if (Audio) Audio.play('wrong');
+      UI.triggerOnlineWrongShake();
+    });
+
+    Net.on('impact_hit', function (msg) {
+      if (Renderer) {
+        Renderer.handleEngineEvent({
+          type: 'impact_hit',
+          targetIdx: msg.defenderIdx,
+          damage: msg.damage,
+          isDouble: Boolean(msg.doubleThrow)
+        });
+      }
+      if (Audio) {
+        Audio.play('hit');
+        Audio.play('heart_break');
+      }
+      UI.triggerOnlineHitFlash(msg.defenderIdx);
+    });
+
+    Net.on('impact_blocked', function (msg) {
+      if (Renderer) {
+        Renderer.handleEngineEvent({
+          type: 'impact_blocked',
+          targetIdx: msg.defenderIdx
+        });
+      }
+      if (Audio) Audio.play('shield_block');
+    });
+
+    Net.on('powerup_used', function (msg) {
+      var pu = msg.powerup;
+      if (Renderer && pu) {
+        var evType = pu === 'double_throw' ? 'powerup_double' : ('powerup_' + pu);
+        Renderer.handleEngineEvent({
+          type: evType,
+          playerIdx: msg.playerIdx,
+          targetIdx: msg.targetIdx
+        });
+      }
+      if (pu === 'heal') {
+        UI.triggerOnlineHealFlash(msg.playerIdx);
+      }
+      if (Audio) {
+        if (pu === 'freeze') Audio.play('freeze');
+        else if (pu === 'reveal') Audio.play('reveal');
+        else if (pu === 'heal') Audio.play('heal');
+        else if (pu === 'double_throw') Audio.play('double_throw');
+        else if (pu === 'shield') Audio.play('shield_block');
+      }
+    });
+
+    Net.on('word_expired', function () {
+      if (Audio) Audio.play('wrong');
+    });
+
+    Net.on('set_end', function (msg) {
+      if (Renderer) {
+        Renderer.handleEngineEvent({
+          type: 'set_end',
+          winnerIdx: msg.winnerIdx
+        });
+      }
+      if (Audio) Audio.play('set_win');
+      var players = msg.roomState && msg.roomState.players ? msg.roomState.players : [];
+      var wName = players[msg.winnerIdx] ? players[msg.winnerIdx].name : 'Winner';
+      UI.showOnlineBanner('SET ' + (msg.setNumber || 1) + ' WON BY ' + wName.toUpperCase() + '!', 1800);
+    });
+
+    Net.on('match_end', function (msg) {
+      if (Renderer) {
+        Renderer.handleEngineEvent({
+          type: 'match_end',
+          winnerIdx: msg.winnerIdx
+        });
+      }
+      if (Audio) Audio.play('victory');
+
+      var reward = null;
+      var rs = msg.roomState || {};
+      var players = Array.isArray(rs.players) ? rs.players : [];
+      var p1 = players[0] || { name: 'Player 1' };
+      var p2 = players[1] || { name: 'Player 2' };
+      if (Storage && typeof Storage.recordMatchResult === 'function') {
+        reward = Storage.recordMatchResult({
+          winnerIdx: msg.winnerIdx,
+          p1Name: p1.name,
+          p2Name: p2.name,
+          p1IsBot: false,
+          p2IsBot: false,
+          bonusCoins: 0,
+          p1Stats: { wordsSolved: 0, fastestSolveMs: 0, heartsShattered: 0 },
+          p2Stats: { wordsSolved: 0, fastestSolveMs: 0, heartsShattered: 0 }
+        });
+      }
+      UI.renderOnlineResults(msg, reward);
+    });
+
+    Net.on('opponent_left', function () {
+      UI.showToast('Opponent left the room.', 'warn');
+      UI.showScreen('LOBBY');
+      UI.renderLobby();
+    });
+
+    Net.on('error', function (err) {
+      if (err && err.message) {
+        UI.showToast(err.message, 'warn');
+      }
+    });
+  }
+
   function unlockAudio() {
     if (WSD.Audio && typeof WSD.Audio.unlock === 'function') {
       WSD.Audio.unlock();
@@ -207,9 +440,98 @@
     switch (action) {
       case 'goto-menu':
         if (Audio) Audio.play('click');
+        if (WSD.Net && WSD.Net.isOnline()) WSD.Net.disconnect();
         if (Engine) Engine.clearMatch();
         if (WSD.Bot) WSD.Bot.reset();
         UI.showScreen('MENU');
+        break;
+
+      case 'goto-lobby':
+        if (Audio) Audio.play('click');
+        if (Engine) Engine.clearMatch();
+        if (WSD.Bot) WSD.Bot.reset();
+        UI.showScreen('LOBBY');
+        break;
+
+      case 'lobby-back':
+      case 'lobby-leave':
+        if (Audio) Audio.play('click');
+        if (WSD.Net) WSD.Net.disconnect();
+        if (action === 'lobby-back') {
+          UI.showScreen('MENU');
+        } else {
+          UI.renderLobby();
+        }
+        break;
+
+      case 'lobby-bestof':
+        if (Audio) Audio.play('click');
+        UI.setLobbyOption('bestOf', btn.getAttribute('data-bestof'));
+        break;
+
+      case 'lobby-arena':
+        if (Audio) Audio.play('click');
+        UI.setLobbyOption('arena', btn.getAttribute('data-arena'));
+        break;
+
+      case 'lobby-category':
+        if (Audio) Audio.play('click');
+        UI.setLobbyOption('category', btn.getAttribute('data-category'));
+        break;
+
+      case 'lobby-create':
+        if (Audio) Audio.play('click');
+        if (WSD.Net) {
+          var cfgCreate = UI.getLobbyLoadout();
+          WSD.Net.createRoom(Object.assign({ ready: true }, cfgCreate)).catch(function (err) {
+            UI.showToast((err && err.message) || 'Could not create room.', 'warn');
+          });
+        }
+        break;
+
+      case 'lobby-join': {
+        if (Audio) Audio.play('click');
+        var codeInput = document.getElementById('input-room-code');
+        joinOnlineRoom(codeInput ? codeInput.value : UI.uiState.lobby.joinCode);
+        break;
+      }
+
+      case 'lobby-copy-link': {
+        if (Audio) Audio.play('click');
+        var code = WSD.Net ? WSD.Net.getRoomCode() : '';
+        if (code) {
+          var shareUrl = window.location.origin + window.location.pathname + '?room=' + code;
+          if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            navigator.clipboard.writeText(shareUrl).then(function () {
+              UI.showToast('Invite link copied!', 'success');
+            }).catch(function () {
+              UI.showToast('Room Code: ' + code, 'info');
+            });
+          } else {
+            UI.showToast('Room Code: ' + code, 'info');
+          }
+        }
+        break;
+      }
+
+      case 'lobby-ready':
+        if (Audio) Audio.play('click');
+        if (WSD.Net) {
+          var rs = WSD.Net.getRoomState();
+          var idx = WSD.Net.getPlayerIdx();
+          var me = rs && rs.players ? rs.players[idx] : null;
+          WSD.Net.updateLoadout({ ready: !(me && me.ready) });
+        }
+        break;
+
+      case 'lobby-start':
+        if (Audio) Audio.play('click');
+        if (WSD.Net) WSD.Net.startMatch();
+        break;
+
+      case 'toggle-fullscreen':
+        if (Audio) Audio.play('click');
+        toggleFullscreen();
         break;
 
       case 'goto-setup':
@@ -375,21 +697,76 @@
       case 'use-powerup': {
         var puPlayer = Number(btn.getAttribute('data-player'));
         var puSlot = Number(btn.getAttribute('data-slot'));
-        var stPu = Engine ? Engine.getMatchState() : null;
-        if (stPu && stPu.players[puPlayer] && !stPu.players[puPlayer].isBot) {
-          Engine.activatePowerUp(puPlayer, puSlot);
+        if (WSD.Net && WSD.Net.isOnline()) {
+          if (puPlayer === WSD.Net.getPlayerIdx()) {
+            WSD.Net.usePowerUp(puSlot);
+          }
+        } else {
+          var stPu = Engine ? Engine.getMatchState() : null;
+          if (stPu && stPu.players[puPlayer] && !stPu.players[puPlayer].isBot) {
+            Engine.activatePowerUp(puPlayer, puSlot);
+          }
         }
         break;
       }
 
+      case 'qwerty-key': {
+        var qKey = btn.getAttribute('data-key');
+        if (Audio) Audio.play('click');
+        if (WSD.Net && WSD.Net.isOnline()) {
+          var resNet = WSD.Net.typeLetter(qKey);
+          if (resNet && resNet.accepted && resNet.complete) {
+            WSD.Net.submitGuess();
+          }
+        } else {
+          UI.typeDirectLetter(qKey);
+        }
+        break;
+      }
+
+      case 'qwerty-backspace':
+        if (Audio) Audio.play('click');
+        if (WSD.Net && WSD.Net.isOnline()) {
+          WSD.Net.backspaceLetter();
+        } else {
+          UI.backspaceDirectLetter();
+        }
+        break;
+
+      case 'qwerty-submit':
+        if (WSD.Net && WSD.Net.isOnline()) {
+          WSD.Net.submitGuess();
+        } else {
+          UI.submitDirectGuessNow();
+        }
+        break;
+
+      case 'online-rematch-category':
+        withTransitionLock(function () {
+          if (Audio) Audio.play('click');
+          var rCat = btn.getAttribute('data-category') || 'All';
+          if (WSD.Net) {
+            WSD.Net.sendRematchCategory(rCat);
+          }
+        });
+        break;
+
       case 'pause-match':
         if (Audio) Audio.play('click');
-        pauseActiveMatch();
+        if (WSD.Net && WSD.Net.isOnline()) {
+          UI.showPauseModal(true);
+        } else {
+          pauseActiveMatch();
+        }
         break;
 
       case 'resume-match':
         if (Audio) Audio.play('click');
-        resumeActiveMatch();
+        if (WSD.Net && WSD.Net.isOnline()) {
+          UI.showPauseModal(false);
+        } else {
+          resumeActiveMatch();
+        }
         break;
 
       case 'restart-match':
@@ -406,6 +783,7 @@
 
       case 'exit-match':
         if (Audio) Audio.play('click');
+        if (WSD.Net && WSD.Net.isOnline()) WSD.Net.disconnect();
         if (Engine) Engine.clearMatch();
         if (WSD.Bot) WSD.Bot.reset();
         UI.showPauseModal(false);
@@ -599,6 +977,43 @@
     if (screen !== 'PLAYING' && screen !== 'COUNTDOWN') {
       return;
     }
+
+    // Online 1v1 Direct Typing + Power-Ups (1 / 2)
+    if (WSD.Net && WSD.Net.isOnline()) {
+      var rsOnline = WSD.Net.getRoomState();
+      if (!rsOnline || rsOnline.phase !== 'WORD_ACTIVE') {
+        return;
+      }
+      if (key === '1') {
+        e.preventDefault();
+        WSD.Net.usePowerUp(0);
+        return;
+      }
+      if (key === '2') {
+        e.preventDefault();
+        WSD.Net.usePowerUp(1);
+        return;
+      }
+      if (key === 'Backspace') {
+        e.preventDefault();
+        WSD.Net.backspaceLetter();
+        return;
+      }
+      if (key === 'Enter') {
+        e.preventDefault();
+        WSD.Net.submitGuess();
+        return;
+      }
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && /^[a-zA-Z]$/.test(key)) {
+        e.preventDefault();
+        var resType = WSD.Net.typeLetter(key.toUpperCase());
+        if (resType && resType.accepted && resType.complete) {
+          WSD.Net.submitGuess();
+        }
+      }
+      return;
+    }
+
     var matchState = Engine ? Engine.getMatchState() : null;
     if (!matchState || !State) {
       return;
@@ -608,8 +1023,8 @@
     var MODES = State.MODES;
     var p2IsBot = Boolean(matchState.players[1] && matchState.players[1].isBot);
 
-    // Space pauses/resumes only when NOT in Buzz typing phases and not pressing a focused button
-    if (key === ' ' && matchState.phase !== PHASES.BUZZ_TYPING && matchState.phase !== PHASES.BUZZ_COUNTER) {
+    // Space pauses/resumes only when NOT in typing phases and not pressing a focused button
+    if (key === ' ' && matchState.mode !== 'qwerty_direct' && matchState.phase !== PHASES.BUZZ_TYPING && matchState.phase !== PHASES.BUZZ_COUNTER) {
       if (!e.target || e.target.tagName !== 'BUTTON') {
         e.preventDefault();
         if (matchState.phase === PHASES.PAUSED) {
@@ -622,6 +1037,37 @@
     }
 
     if (matchState.phase === PHASES.PAUSED) {
+      return;
+    }
+
+    if (matchState.mode === 'qwerty_direct') {
+      if (matchState.phase !== PHASES.WORD_ACTIVE) {
+        return;
+      }
+      if (key === '1') {
+        e.preventDefault();
+        Engine.activatePowerUp(0, 0);
+        return;
+      }
+      if (key === '2') {
+        e.preventDefault();
+        Engine.activatePowerUp(0, 1);
+        return;
+      }
+      if (key === 'Backspace') {
+        e.preventDefault();
+        UI.backspaceDirectLetter();
+        return;
+      }
+      if (key === 'Enter') {
+        e.preventDefault();
+        UI.submitDirectGuessNow();
+        return;
+      }
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && /^[a-zA-Z]$/.test(key)) {
+        e.preventDefault();
+        UI.typeDirectLetter(key.toUpperCase());
+      }
       return;
     }
 
@@ -743,6 +1189,39 @@
     }
   }
 
+  function mapPhaseForRenderer(phase) {
+    if (!phase) return 'MENU';
+    var ph = String(phase).toUpperCase();
+    if (
+      ph === 'WORD_ACTIVE' ||
+      ph === 'BUZZ_TYPING' ||
+      ph === 'BUZZ_COUNTER' ||
+      ph === 'PROJECTILE_FLIGHT' ||
+      ph === 'IMPACT_RESOLVE' ||
+      ph === 'PLAYING'
+    ) {
+      return 'PLAYING';
+    }
+    return ph;
+  }
+
+  function buildOnlineRenderState(roomState, currentWord) {
+    if (!roomState) return null;
+    var nowMs = Date.now();
+    var players = (roomState.players || []).map(function (p) {
+      return Object.assign({}, p, {
+        frozenMs: p && p.freezeUntil ? Math.max(0, p.freezeUntil - nowMs) : 0
+      });
+    });
+    return {
+      phase: mapPhaseForRenderer(roomState.phase),
+      arena: roomState.arena || 'playground',
+      players: players,
+      word: currentWord || null,
+      crateActive: Boolean(currentWord && currentWord.hasCrate)
+    };
+  }
+
   function gameLoop(now) {
     if (!lastFrameMs) {
       lastFrameMs = now;
@@ -756,10 +1235,22 @@
     var Renderer = WSD.Renderer;
     var State = WSD.State;
     var Daily = WSD.Daily;
+    var Net = WSD.Net;
 
     var screen = UI.getCurrentScreen();
+    var renderState = null;
 
-    if (screen === 'PLAYING' || screen === 'COUNTDOWN') {
+    if (Net && Net.isOnline()) {
+      Net.tick(dtMs);
+      var rs = Net.getRoomState();
+      var cw = Net.getCurrentWord();
+      if (screen === 'PLAYING' || screen === 'COUNTDOWN') {
+        UI.updateOnlineHud(dtMs);
+        renderState = buildOnlineRenderState(rs, cw);
+      } else if (rs && rs.arena) {
+        renderState = { phase: 'MENU', arena: rs.arena };
+      }
+    } else if (screen === 'PLAYING' || screen === 'COUNTDOWN') {
       var matchState = Engine ? Engine.getMatchState() : null;
       if (matchState) {
         Engine.tick(dtMs);
@@ -770,9 +1261,9 @@
         if (State && matchState.phase === State.PHASES.MATCH_END && !matchFinalized) {
           finalizeMatch(matchState);
         } else {
-          if (Renderer && typeof Renderer.render === 'function') {
-            Renderer.render(dtMs, matchState);
-          }
+          renderState = Object.assign({}, matchState, {
+            phase: mapPhaseForRenderer(matchState.phase)
+          });
           UI.updateHud(matchState, dtMs);
         }
       }
@@ -783,11 +1274,46 @@
       }
     }
 
+    if (!renderState) {
+      var eq = WSD.Storage && typeof WSD.Storage.getEquipped === 'function' ? WSD.Storage.getEquipped() : null;
+      var idleArena = screen === 'LOBBY'
+        ? UI.uiState.lobby.arena
+        : (eq && eq.arena ? eq.arena : 'playground');
+      renderState = { phase: 'MENU', arena: idleArena };
+    }
+
+    if (Renderer && typeof Renderer.render === 'function') {
+      Renderer.render(dtMs, renderState);
+    }
+
     root.requestAnimationFrame(gameLoop);
+  }
+
+  function handleRoomQueryParam() {
+    if (typeof window === 'undefined' || !window.location || !window.location.search) {
+      return;
+    }
+    try {
+      var params = new URLSearchParams(window.location.search);
+      var rawRoom = params.get('room');
+      if (!rawRoom) return;
+      var code = rawRoom.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 4);
+      if (!code) return;
+      WSD.UI.uiState.lobby.joinCode = code;
+      var inputEl = document.getElementById('input-room-code');
+      if (inputEl) inputEl.value = code;
+      WSD.UI.showScreen('LOBBY');
+      if (code.length === 4) {
+        joinOnlineRoom(code);
+      }
+    } catch (err) {
+      // Ignore malformed URLSearchParams
+    }
   }
 
   function bootstrap() {
     WSD.UI.init();
+    bindNetEvents();
 
     if (WSD.Engine && typeof WSD.Engine.loadWords === 'function') {
       WSD.Engine.loadWords().then(function () {
@@ -807,6 +1333,16 @@
 
     document.addEventListener('keydown', handleKeyDown);
     document.addEventListener('visibilitychange', handleVisibilityChange);
+    document.addEventListener('fullscreenchange', function () {
+      if (WSD.UI && typeof WSD.UI.updateFullscreenButtons === 'function') {
+        WSD.UI.updateFullscreenButtons();
+      }
+      if (WSD.Renderer && typeof WSD.Renderer.resize === 'function') {
+        WSD.Renderer.resize();
+      }
+    });
+
+    handleRoomQueryParam();
 
     lastFrameMs = performance.now();
     root.requestAnimationFrame(gameLoop);

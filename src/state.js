@@ -29,7 +29,8 @@
 
   var MODES = Object.freeze({
     QUICK_STRIKE: 'quick_strike',
-    BUZZ_TYPE: 'buzz_type'
+    BUZZ_TYPE: 'buzz_type',
+    QWERTY_DIRECT: 'qwerty_direct'
   });
 
   var CATEGORIES = Object.freeze([
@@ -406,7 +407,9 @@
     var cfg = config || {};
     var bestOf = cfg.bestOf === 5 ? 5 : 3;
     var targetSets = bestOf === 5 ? 3 : 2;
-    var mode = cfg.mode === MODES.BUZZ_TYPE ? MODES.BUZZ_TYPE : MODES.QUICK_STRIKE;
+    var mode = cfg.mode === MODES.BUZZ_TYPE
+      ? MODES.BUZZ_TYPE
+      : (cfg.mode === MODES.QWERTY_DIRECT ? MODES.QWERTY_DIRECT : MODES.QUICK_STRIKE);
 
     return {
       mode: mode,

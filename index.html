@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="styles/animations.css">
 </head>
 <body>
+  <canvas id="bg-canvas" aria-hidden="true"></canvas>
   <canvas id="confetti-canvas" class="confetti-canvas" aria-hidden="true"></canvas>
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
@@ -31,6 +32,7 @@
           </div>
         </div>
         <div class="audio-controls">
+          <button type="button" id="btn-menu-fullscreen" class="btn-icon btn-fullscreen" data-action="toggle-fullscreen" aria-label="Toggle Fullscreen" title="Fullscreen">⛶</button>
           <button type="button" id="btn-menu-mute" class="btn-icon" data-action="toggle-mute" aria-label="Toggle Sound">🔊</button>
           <button type="button" id="btn-menu-music" class="btn-icon" data-action="toggle-music" aria-label="Toggle Music">🎵</button>
         </div>
@@ -42,11 +44,15 @@
       </div>
 
       <div class="menu-actions">
-        <button type="button" id="btn-play-duel" class="btn btn-primary btn-xl" data-action="goto-setup">
-          ⚔️ Play 2P Duel
+        <button type="button" id="btn-play-online" class="btn btn-primary btn-xl" data-action="goto-lobby">
+          🌐 Play Online (1v1 Room Code)
         </button>
 
-        <button type="button" id="btn-daily-challenge" class="btn btn-secondary btn-lg" data-action="goto-daily">
+        <button type="button" id="btn-play-duel" class="btn btn-secondary btn-lg" data-action="goto-setup">
+          🤖 Solo vs CPU Bot
+        </button>
+
+        <button type="button" id="btn-daily-challenge" class="btn btn-card btn-lg" data-action="goto-daily">
           <span>📅 Daily Challenge</span>
           <span id="menu-daily-badge" class="badge badge-ready">Ready!</span>
         </button>
@@ -65,12 +71,111 @@
       </div>
     </section>
 
+    <!-- ==================== ONLINE 1v1 LOBBY SCREEN ==================== -->
+    <section id="screen-lobby" class="screen" data-screen="LOBBY" hidden>
+      <header class="screen-header">
+        <button type="button" id="btn-lobby-back" class="btn btn-ghost" data-action="lobby-back">← Back</button>
+        <h1 class="screen-title">Online 1v1 Duel</h1>
+        <div class="audio-controls">
+          <button type="button" id="btn-lobby-fullscreen" class="btn-icon btn-fullscreen" data-action="toggle-fullscreen" aria-label="Toggle Fullscreen" title="Fullscreen">⛶</button>
+          <button type="button" id="btn-lobby-mute" class="btn-icon" data-action="toggle-mute" aria-label="Toggle Sound">🔊</button>
+          <button type="button" id="btn-lobby-music" class="btn-icon" data-action="toggle-music" aria-label="Toggle Music">🎵</button>
+        </div>
+      </header>
+
+      <div id="lobby-create-join-view" class="lobby-grid">
+        <div class="panel lobby-card">
+          <h2 class="card-heading">✨ Create Room</h2>
+          <div class="field-group">
+            <label for="input-lobby-name">Your Fighter Name</label>
+            <input id="input-lobby-name" type="text" maxlength="14" value="Player 1" placeholder="Your Name" autocomplete="off">
+          </div>
+          <div class="field-group">
+            <span class="field-label">Match Format</span>
+            <div class="segmented-group" id="lobby-bestof-group">
+              <button type="button" class="seg-btn is-selected" data-action="lobby-bestof" data-bestof="3">Best of 3</button>
+              <button type="button" class="seg-btn" data-action="lobby-bestof" data-bestof="5">Best of 5</button>
+            </div>
+          </div>
+          <div class="field-group">
+            <span class="field-label">Arena</span>
+            <div class="segmented-group" id="lobby-arena-group">
+              <button type="button" class="seg-btn is-selected" data-action="lobby-arena" data-arena="playground">🌳 Park</button>
+              <button type="button" class="seg-btn" data-action="lobby-arena" data-arena="volcano">🌋 Volcano</button>
+              <button type="button" class="seg-btn" data-action="lobby-arena" data-arena="space">🚀 Space</button>
+              <button type="button" class="seg-btn" data-action="lobby-arena" data-arena="candy">🍭 Candy</button>
+            </div>
+          </div>
+          <div class="field-group">
+            <span class="field-label">Word Category</span>
+            <div class="category-chips" id="lobby-category-list"></div>
+          </div>
+          <button type="button" id="btn-lobby-create" class="btn btn-primary btn-lg" data-action="lobby-create">
+            ✨ Create Room
+          </button>
+        </div>
+
+        <div class="panel lobby-card">
+          <h2 class="card-heading">🚀 Join Room</h2>
+          <p>Got a 4-letter Room Code or invite link from a friend? Enter it below to jump straight into the arena!</p>
+          <div class="field-group">
+            <label for="input-room-code">Room Code</label>
+            <input id="input-room-code" class="room-code-input" type="text" maxlength="4" placeholder="ABCD" autocomplete="off">
+          </div>
+          <button type="button" id="btn-lobby-join" class="btn btn-secondary btn-lg" data-action="lobby-join">
+            🚀 Join Room
+          </button>
+        </div>
+      </div>
+
+      <div id="lobby-active-view" class="panel lobby-vs-card" hidden>
+        <div class="room-code-box">
+          <span class="room-code-label">Share Room Code</span>
+          <div id="lobby-room-code">----</div>
+          <div class="lobby-share-row">
+            <button type="button" id="btn-lobby-copy-link" class="btn btn-secondary" data-action="lobby-copy-link">
+              📋 Copy Invite Link
+            </button>
+          </div>
+        </div>
+
+        <div class="lobby-vs-row">
+          <div id="lobby-p1-card" class="lobby-player-card is-p1">
+            <img id="lobby-p1-avatar" src="assets/characters/robo_wiz.png" alt="Player 1" class="lobby-avatar">
+            <div id="lobby-p1-name" class="lobby-player-name">Player 1</div>
+            <span id="lobby-p1-status" class="lobby-status-pill is-ready">Host</span>
+          </div>
+          <div class="lobby-vs-badge">VS</div>
+          <div id="lobby-p2-card" class="lobby-player-card is-p2 is-empty">
+            <img id="lobby-p2-avatar" src="assets/characters/knight_bot.png" alt="Player 2" class="lobby-avatar">
+            <div id="lobby-p2-name" class="lobby-player-name">Waiting for Opponent...</div>
+            <span id="lobby-p2-status" class="lobby-status-pill is-waiting">Empty</span>
+          </div>
+        </div>
+
+        <p id="lobby-meta-summary" class="howto-note" style="text-align:center"></p>
+
+        <div class="lobby-actions">
+          <button type="button" id="btn-lobby-start" class="btn btn-primary btn-xl" data-action="lobby-start" disabled>
+            ⚡ START MATCH!
+          </button>
+          <button type="button" id="btn-lobby-ready" class="btn btn-secondary btn-lg" data-action="lobby-ready" hidden>
+            ✅ Ready Up
+          </button>
+          <button type="button" id="btn-lobby-leave" class="btn btn-ghost" data-action="lobby-leave">
+            🚪 Leave Room
+          </button>
+        </div>
+      </div>
+    </section>
+
     <!-- ==================== SETUP SCREEN ==================== -->
     <section id="screen-setup" class="screen" data-screen="SETUP" hidden>
       <header class="screen-header">
         <button type="button" id="btn-setup-back" class="btn btn-ghost" data-action="goto-menu">← Back</button>
         <h1 class="screen-title">Duel Setup</h1>
         <div class="audio-controls">
+          <button type="button" id="btn-setup-fullscreen" class="btn-icon btn-fullscreen" data-action="toggle-fullscreen" aria-label="Toggle Fullscreen" title="Fullscreen">⛶</button>
           <button type="button" id="btn-setup-mute" class="btn-icon" data-action="toggle-mute" aria-label="Toggle Sound">🔊</button>
           <button type="button" id="btn-setup-music" class="btn-icon" data-action="toggle-music" aria-label="Toggle Music">🎵</button>
         </div>
@@ -114,7 +219,8 @@
           <div class="field-group">
             <span class="field-label">Input Mode</span>
             <div class="segmented-group" id="setup-mode-group">
-              <button type="button" class="seg-btn is-selected" data-action="set-mode" data-mode="quick_strike">⚡ Quick-Strike Race</button>
+              <button type="button" class="seg-btn is-selected" data-action="set-mode" data-mode="qwerty_direct">⌨️ Direct Typing</button>
+              <button type="button" class="seg-btn" data-action="set-mode" data-mode="quick_strike">⚡ Quick-Strike Race</button>
               <button type="button" class="seg-btn" data-action="set-mode" data-mode="buzz_type">🔔 Buzz &amp; Type</button>
             </div>
           </div>
@@ -151,11 +257,15 @@
     <!-- ==================== ARENA SCREEN ==================== -->
     <section id="screen-arena" class="screen p2-flipped" data-screen="PLAYING" hidden>
       <header class="arena-topbar">
-        <div id="arena-set-indicator" class="set-indicator">SET 1 • BEST OF 3</div>
+        <div class="arena-topbar-left">
+          <div id="arena-set-indicator" class="set-indicator">SET 1 • BEST OF 3</div>
+          <div id="arena-room-pill" class="room-pill" hidden>ROOM: ----</div>
+        </div>
         <div class="arena-utility-actions">
           <button type="button" id="btn-flip-p2" class="btn-pill btn-flip-p2" data-action="toggle-flip-p2" title="Flip P2 Orientation on Portrait">
             🔄 Flip P2
           </button>
+          <button type="button" id="btn-arena-fullscreen" class="btn-icon btn-fullscreen" data-action="toggle-fullscreen" aria-label="Toggle Fullscreen" title="Fullscreen">⛶</button>
           <button type="button" id="btn-arena-mute" class="btn-icon" data-action="toggle-mute" aria-label="Toggle Sound">🔊</button>
           <button type="button" id="btn-arena-music" class="btn-icon" data-action="toggle-music" aria-label="Toggle Music">🎵</button>
           <button type="button" id="btn-arena-pause" class="btn-icon" data-action="pause-match" aria-label="Pause Game">⏸</button>
@@ -219,8 +329,6 @@
         <!-- Center Stage & Word Card -->
         <div id="arena-center" class="arena-center">
           <div id="arena-stage" class="arena-stage">
-            <canvas id="arena-canvas"></canvas>
-
             <div id="arena-countdown-overlay" class="stage-overlay countdown-overlay" hidden>
               <span id="arena-countdown-text" class="countdown-text">3</span>
             </div>
@@ -267,6 +375,44 @@
                 <button type="button" id="btn-buzz-submit" class="btn btn-primary" data-action="buzz-submit">⚡ STRIKE!</button>
               </div>
             </div>
+          </div>
+
+          <div id="qwerty-keyboard" class="qwerty-keyboard" hidden>
+            <div class="qwerty-row">
+              <button type="button" class="qwerty-key" data-action="qwerty-key" data-key="Q">Q</button>
+              <button type="button" class="qwerty-key" data-action="qwerty-key" data-key="W">W</button>
+              <button type="button" class="qwerty-key" data-action="qwerty-key" data-key="E">E</button>
+              <button type="button" class="qwerty-key" data-action="qwerty-key" data-key="R">R</button>
+              <button type="button" class="qwerty-key" data-action="qwerty-key" data-key="T">T</button>
+              <button type="button" class="qwerty-key" data-action="qwerty-key" data-key="Y">Y</button>
+              <button type="button" class="qwerty-key" data-action="qwerty-key" data-key="U">U</button>
+              <button type="button" class="qwerty-key" data-action="qwerty-key" data-key="I">I</button>
+              <button type="button" class="qwerty-key" data-action="qwerty-key" data-key="O">O</button>
+              <button type="button" class="qwerty-key" data-action="qwerty-key" data-key="P">P</button>
+            </div>
+            <div class="qwerty-row">
+              <button type="button" class="qwerty-key" data-action="qwerty-key" data-key="A">A</button>
+              <button type="button" class="qwerty-key" data-action="qwerty-key" data-key="S">S</button>
+              <button type="button" class="qwerty-key" data-action="qwerty-key" data-key="D">D</button>
+              <button type="button" class="qwerty-key" data-action="qwerty-key" data-key="F">F</button>
+              <button type="button" class="qwerty-key" data-action="qwerty-key" data-key="G">G</button>
+              <button type="button" class="qwerty-key" data-action="qwerty-key" data-key="H">H</button>
+              <button type="button" class="qwerty-key" data-action="qwerty-key" data-key="J">J</button>
+              <button type="button" class="qwerty-key" data-action="qwerty-key" data-key="K">K</button>
+              <button type="button" class="qwerty-key" data-action="qwerty-key" data-key="L">L</button>
+            </div>
+            <div class="qwerty-row">
+              <button type="button" class="qwerty-key qwerty-key-wide is-backspace" data-action="qwerty-backspace" data-key="BACKSPACE">⌫</button>
+              <button type="button" class="qwerty-key" data-action="qwerty-key" data-key="Z">Z</button>
+              <button type="button" class="qwerty-key" data-action="qwerty-key" data-key="X">X</button>
+              <button type="button" class="qwerty-key" data-action="qwerty-key" data-key="C">C</button>
+              <button type="button" class="qwerty-key" data-action="qwerty-key" data-key="V">V</button>
+              <button type="button" class="qwerty-key" data-action="qwerty-key" data-key="B">B</button>
+              <button type="button" class="qwerty-key" data-action="qwerty-key" data-key="N">N</button>
+              <button type="button" class="qwerty-key" data-action="qwerty-key" data-key="M">M</button>
+              <button type="button" class="qwerty-key qwerty-key-wide is-strike" data-action="qwerty-submit" data-key="ENTER">⚡ STRIKE!</button>
+            </div>
+            <p class="keyboard-tip">Type on your keyboard or tap letters! Press <kbd>1</kbd> / <kbd>2</kbd> for Power-Ups.</p>
           </div>
         </div>
 
@@ -494,10 +640,12 @@
         </div>
 
         <div class="panel howto-card">
-          <h2>🎮 Two Input Modes</h2>
+          <h2>🌐 Online 1v1 &amp; Direct Typing</h2>
           <ul>
-            <li><strong>Quick-Strike Race (Default):</strong> Both players race to pick the correct missing-letter combo from 4 choices. Wrong pick locks you out for <strong>1.8s</strong>!</li>
-            <li><strong>Buzz &amp; Type:</strong> Hit <strong>BUZZ!</strong> first to get <strong>5.0s</strong> to fill the blanks using your keyboard or the 8-tile Letter Bank. Miss or time out, and your opponent gets an uncontested <strong>5.0s Counter-Strike!</strong></li>
+            <li><strong>Online 1v1 Room Code:</strong> Create a room, copy the <code>?room=CODE</code> invite link, and duel a friend in real time!</li>
+            <li><strong>Direct Typing (Default):</strong> Type the missing letters on your physical keyboard (<kbd>A–Z</kbd>) or tap the on-screen QWERTY keys. Filling the last blank auto-strikes!</li>
+            <li><strong>Wrong Guess?</strong> Brief red shake (0.45s–0.6s) and your typed letters clear so you can fire right back.</li>
+            <li><strong>Solo vs CPU Bot:</strong> Practice against Robo-Bot on Easy, Medium, or Hard.</li>
           </ul>
         </div>
 
@@ -513,42 +661,37 @@
             <thead>
               <tr>
                 <th>Action</th>
-                <th>Player 1</th>
-                <th>Player 2</th>
+                <th>Desktop Keyboard</th>
+                <th>Touch / Mouse</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td>Quick-Strike 1–4</td>
-                <td><kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> <kbd>F</kbd></td>
-                <td><kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd> <kbd>;</kbd> or <kbd>←</kbd> <kbd>↑</kbd> <kbd>↓</kbd> <kbd>→</kbd></td>
+                <td>Type Missing Letters</td>
+                <td><kbd>A–Z</kbd></td>
+                <td>Tap QWERTY keys</td>
               </tr>
               <tr>
-                <td>Quick-Strike Power-Ups</td>
-                <td><kbd>Q</kbd> / <kbd>E</kbd></td>
-                <td><kbd>U</kbd> / <kbd>O</kbd></td>
+                <td>Undo / Submit</td>
+                <td><kbd>Backspace</kbd> / <kbd>Enter</kbd></td>
+                <td>Tap <kbd>⌫</kbd> / <kbd>⚡ STRIKE!</kbd></td>
               </tr>
               <tr>
-                <td>Buzz &amp; Type: Buzz In</td>
-                <td><kbd>Left Shift</kbd> / <kbd>Q</kbd></td>
-                <td><kbd>Right Shift</kbd> / <kbd>P</kbd></td>
-              </tr>
-              <tr>
-                <td>Buzz Pre-Buzz Power-Ups</td>
+                <td>Power-Up Slots 1 &amp; 2</td>
                 <td><kbd>1</kbd> / <kbd>2</kbd></td>
-                <td><kbd>9</kbd> / <kbd>0</kbd></td>
+                <td>Tap Power-Up buttons in HUD</td>
               </tr>
               <tr>
-                <td>Buzz Typing</td>
-                <td colspan="2"><kbd>A–Z</kbd>, <kbd>Backspace</kbd>, <kbd>Enter</kbd> (or tap Letter Bank)</td>
+                <td>Fullscreen</td>
+                <td colspan="2">Tap <kbd>⛶</kbd> in top bar</td>
               </tr>
               <tr>
-                <td>Pause / Resume</td>
-                <td colspan="2"><kbd>Esc</kbd></td>
+                <td>Pause / Leave</td>
+                <td colspan="2"><kbd>Esc</kbd> or <kbd>⏸</kbd></td>
               </tr>
             </tbody>
           </table>
-          <p class="howto-note">📱 On portrait phones/tablets, use <strong>🔄 Flip P2</strong> to face each other across one device!</p>
+          <p class="howto-note">🏆 After a match, the <strong>loser picks the next category</strong> for an instant rematch!</p>
         </div>
       </div>
     </section>
@@ -589,6 +732,7 @@
   <script src="src/engine.js"></script>
   <script src="src/bot.js"></script>
   <script src="src/daily.js"></script>
+  <script src="src/net.js"></script>
   <script src="src/renderer.js"></script>
   <script src="src/ui.js"></script>
   <script src="src/main.js"></script>
