@@ -1,0 +1,205 @@
+/* ==========================================================================
+   Word Strike Duel — Cartoon Arcade Keyframe Animations
+   ========================================================================== */
+
+@keyframes wsd-screen-in {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes wsd-wobble {
+  0% { transform: translateX(0) rotate(0deg); }
+  15% { transform: translateX(-8px) rotate(-3deg); }
+  30% { transform: translateX(7px) rotate(2.5deg); }
+  45% { transform: translateX(-6px) rotate(-2deg); }
+  60% { transform: translateX(5px) rotate(1.5deg); }
+  75% { transform: translateX(-3px) rotate(-1deg); }
+  100% { transform: translateX(0) rotate(0deg); }
+}
+
+@keyframes wsd-shake {
+  0%, 100% { transform: translate(0, 0); }
+  20% { transform: translate(-5px, 3px); }
+  40% { transform: translate(5px, -3px); }
+  60% { transform: translate(-4px, -2px); }
+  80% { transform: translate(4px, 2px); }
+}
+
+@keyframes wsd-heart-pop {
+  0% { transform: scale(0.6); }
+  55% { transform: scale(1.3); }
+  100% { transform: scale(1); }
+}
+
+@keyframes wsd-heart-shatter {
+  0% { transform: scale(1) rotate(0deg); filter: brightness(1.5); }
+  35% { transform: scale(1.24) rotate(-10deg); }
+  70% { transform: scale(0.86) rotate(8deg); }
+  100% { transform: scale(1) rotate(0deg); filter: brightness(1); }
+}
+
+@keyframes wsd-popup-float {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.75);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1.08);
+  }
+  80% {
+    opacity: 1;
+    transform: translateY(-18px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-28px) scale(0.95);
+  }
+}
+
+@keyframes wsd-crate-drop {
+  0% {
+    opacity: 0;
+    transform: translateY(-28px) scale(0.7);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(4px) scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes wsd-crate-bob {
+  0%, 100% { transform: translateY(0) rotate(-1.5deg); }
+  50% { transform: translateY(-5px) rotate(1.5deg); }
+}
+
+@keyframes wsd-pulse-glow {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: 0 4px 0 #1E1B4B, 0 0 0 0 rgba(250, 204, 21, 0.55);
+  }
+  50% {
+    transform: scale(1.03);
+    box-shadow: 0 4px 0 #1E1B4B, 0 0 0 7px rgba(250, 204, 21, 0);
+  }
+}
+
+@keyframes wsd-countdown-pop {
+  0% {
+    opacity: 0;
+    transform: scale(2.1) rotate(-6deg);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(0.94) rotate(2deg);
+  }
+  70% {
+    transform: scale(1.04) rotate(0deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes wsd-trophy-bounce {
+  0%, 100% { transform: translateY(0) rotate(-2deg) scale(1); }
+  50% { transform: translateY(-12px) rotate(2deg) scale(1.05); }
+}
+
+@keyframes wsd-logo-float {
+  0%, 100% { transform: translateY(0) rotate(-0.6deg); }
+  50% { transform: translateY(-6px) rotate(0.6deg); }
+}
+
+@keyframes wsd-frozen-shimmer {
+  0%, 100% { box-shadow: inset 0 0 0 3px rgba(34, 211, 238, 0.75), 0 0 12px rgba(34, 211, 238, 0.35); }
+  50% { box-shadow: inset 0 0 0 4px rgba(255, 251, 235, 0.9), 0 0 18px rgba(34, 211, 238, 0.7); }
+}
+
+@keyframes wsd-reveal-flash {
+  0% {
+    transform: scale(1.35) rotate(-5deg);
+    background-color: #FACC15;
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes wsd-confetti-fall {
+  0% { transform: translateY(-12px) rotate(0deg); opacity: 1; }
+  100% { transform: translateY(32px) rotate(220deg); opacity: 0; }
+}
+
+/* Utility animation classes */
+.anim-screen-in {
+  animation: wsd-screen-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.anim-wobble {
+  animation: wsd-wobble 0.48s ease-in-out;
+}
+
+.anim-shake {
+  animation: wsd-shake 0.28s ease-in-out;
+}
+
+.anim-heart-pop {
+  animation: wsd-heart-pop 0.36s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.anim-heart-shatter {
+  animation: wsd-heart-shatter 0.4s ease-out;
+}
+
+.anim-popup-float {
+  animation: wsd-popup-float 0.9s ease-out forwards;
+}
+
+.anim-crate-drop {
+  animation: wsd-crate-drop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1), wsd-crate-bob 2.1s ease-in-out 0.45s infinite;
+}
+
+.anim-pulse-glow {
+  animation: wsd-pulse-glow 1.35s ease-in-out infinite;
+}
+
+.anim-countdown-pop {
+  animation: wsd-countdown-pop 0.38s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.anim-trophy-bounce {
+  animation: wsd-trophy-bounce 1.8s ease-in-out infinite;
+}
+
+.anim-logo-float {
+  animation: wsd-logo-float 3.2s ease-in-out infinite;
+}
+
+.anim-frozen-shimmer {
+  animation: wsd-frozen-shimmer 1.1s ease-in-out infinite;
+}
+
+.anim-reveal-flash {
+  animation: wsd-reveal-flash 0.55s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-logo-float,
+  .anim-trophy-bounce,
+  .anim-pulse-glow,
+  .anim-crate-drop {
+    animation: none !important;
+  }
+}

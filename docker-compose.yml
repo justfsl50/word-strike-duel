@@ -1,0 +1,15 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: word-strike-duel
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8098:80"
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.wordduel.rule=Host(`wordduel.handlebid.lol`)"
+      - "traefik.http.routers.wordduel.entrypoints=websecure"
+      - "traefik.http.routers.wordduel.tls.certresolver=letsencrypt"
+      - "traefik.http.services.wordduel.loadbalancer.server.port=80"

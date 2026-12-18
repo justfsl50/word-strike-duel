@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Word Strike Duel</title>
+  <link rel="icon" type="image/svg+xml" href="assets/images/favicon.svg">
+  <link rel="stylesheet" href="styles/main.css">
+  <link rel="stylesheet" href="styles/arena.css">
+  <link rel="stylesheet" href="styles/animations.css">
+</head>
+<body>
+  <canvas id="confetti-canvas" class="confetti-canvas" aria-hidden="true"></canvas>
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <main id="app" class="app-shell">
+    <!-- ==================== MENU SCREEN ==================== -->
+    <section id="screen-menu" class="screen is-active" data-screen="MENU">
+      <header class="top-bar">
+        <div class="wallet-group">
+          <div class="pill coin-pill" title="Coins">
+            <img src="assets/ui/coin.png" alt="Coins" class="icon-coin">
+            <span id="menu-coins">0</span>
+          </div>
+          <div class="pill level-pill" title="Player Level & XP">
+            <span id="menu-level" class="level-badge">Lv.1</span>
+            <div class="xp-bar">
+              <div id="menu-xp-bar-fill" class="xp-bar-fill" style="width: 0%"></div>
+            </div>
+            <span id="menu-xp-text" class="xp-text">0 / 250 XP</span>
+          </div>
+        </div>
+        <div class="audio-controls">
+          <button type="button" id="btn-menu-mute" class="btn-icon" data-action="toggle-mute" aria-label="Toggle Sound">🔊</button>
+          <button type="button" id="btn-menu-music" class="btn-icon" data-action="toggle-music" aria-label="Toggle Music">🎵</button>
+        </div>
+      </header>
+
+      <div class="menu-hero">
+        <img src="assets/ui/logo.png" alt="Word Strike Duel" class="menu-logo">
+        <p class="menu-tagline">Solve fast. Strike hard. Shatter hearts.</p>
+      </div>
+
+      <div class="menu-actions">
+        <button type="button" id="btn-play-duel" class="btn btn-primary btn-xl" data-action="goto-setup">
+          ⚔️ Play 2P Duel
+        </button>
+
+        <button type="button" id="btn-daily-challenge" class="btn btn-secondary btn-lg" data-action="goto-daily">
+          <span>📅 Daily Challenge</span>
+          <span id="menu-daily-badge" class="badge badge-ready">Ready!</span>
+        </button>
+
+        <div class="menu-subgrid">
+          <button type="button" id="btn-shop" class="btn btn-card" data-action="goto-shop">
+            🛍️ Locker &amp; Shop
+          </button>
+          <button type="button" id="btn-leaderboard" class="btn btn-card" data-action="goto-leaderboard">
+            🏆 Leaderboard
+          </button>
+          <button type="button" id="btn-howto" class="btn btn-card" data-action="goto-howto">
+            📖 How to Play
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SETUP SCREEN ==================== -->
+    <section id="screen-setup" class="screen" data-screen="SETUP" hidden>
+      <header class="screen-header">
+        <button type="button" id="btn-setup-back" class="btn btn-ghost" data-action="goto-menu">← Back</button>
+        <h1 class="screen-title">Duel Setup</h1>
+        <div class="audio-controls">
+          <button type="button" id="btn-setup-mute" class="btn-icon" data-action="toggle-mute" aria-label="Toggle Sound">🔊</button>
+          <button type="button" id="btn-setup-music" class="btn-icon" data-action="toggle-music" aria-label="Toggle Music">🎵</button>
+        </div>
+      </header>
+
+      <div class="setup-grid">
+        <div class="panel setup-card">
+          <h2 class="card-heading">Fighters</h2>
+          <div class="fighters-inputs">
+            <div class="field-group">
+              <label for="input-p1-name">Player 1 Name</label>
+              <input id="input-p1-name" type="text" maxlength="14" value="Player 1" placeholder="Player 1" autocomplete="off">
+            </div>
+
+            <div class="field-group">
+              <label for="input-p2-name">Player 2 Name</label>
+              <input id="input-p2-name" type="text" maxlength="14" value="Player 2" placeholder="Player 2" autocomplete="off">
+            </div>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">P2 Opponent</span>
+            <div class="segmented-group" id="setup-opponent-group">
+              <button type="button" class="seg-btn is-selected" data-action="set-opponent" data-opponent="human">👥 Human (Local 2P)</button>
+              <button type="button" class="seg-btn" data-action="set-opponent" data-opponent="bot">🤖 CPU Bot</button>
+            </div>
+          </div>
+
+          <div class="field-group" id="setup-bot-difficulty-wrap" hidden>
+            <span class="field-label">CPU Difficulty</span>
+            <div class="segmented-group" id="setup-bot-diff-group">
+              <button type="button" class="seg-btn" data-action="set-bot-diff" data-bot-diff="easy">Easy</button>
+              <button type="button" class="seg-btn is-selected" data-action="set-bot-diff" data-bot-diff="medium">Medium</button>
+              <button type="button" class="seg-btn" data-action="set-bot-diff" data-bot-diff="hard">Hard</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel setup-card">
+          <h2 class="card-heading">Match Rules</h2>
+          <div class="field-group">
+            <span class="field-label">Input Mode</span>
+            <div class="segmented-group" id="setup-mode-group">
+              <button type="button" class="seg-btn is-selected" data-action="set-mode" data-mode="quick_strike">⚡ Quick-Strike Race</button>
+              <button type="button" class="seg-btn" data-action="set-mode" data-mode="buzz_type">🔔 Buzz &amp; Type</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">Match Format</span>
+            <div class="segmented-group" id="setup-bestof-group">
+              <button type="button" class="seg-btn is-selected" data-action="set-bestof" data-bestof="3">Best of 3</button>
+              <button type="button" class="seg-btn" data-action="set-bestof" data-bestof="5">Best of 5</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">Word Category</span>
+            <div class="category-chips" id="setup-category-list"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel loadout-strip" id="setup-loadout-strip">
+        <div class="loadout-summary" id="setup-loadout-summary"></div>
+        <button type="button" id="btn-setup-locker" class="btn btn-secondary" data-action="goto-shop-from-setup">
+          🎨 Customize in Locker
+        </button>
+      </div>
+
+      <div class="setup-footer">
+        <button type="button" id="btn-start-duel" class="btn btn-primary btn-xl" data-action="start-duel">
+          ⚡ START DUEL!
+        </button>
+      </div>
+    </section>
+
+    <!-- ==================== ARENA SCREEN ==================== -->
+    <section id="screen-arena" class="screen p2-flipped" data-screen="PLAYING" hidden>
+      <header class="arena-topbar">
+        <div id="arena-set-indicator" class="set-indicator">SET 1 • BEST OF 3</div>
+        <div class="arena-utility-actions">
+          <button type="button" id="btn-flip-p2" class="btn-pill btn-flip-p2" data-action="toggle-flip-p2" title="Flip P2 Orientation on Portrait">
+            🔄 Flip P2
+          </button>
+          <button type="button" id="btn-arena-mute" class="btn-icon" data-action="toggle-mute" aria-label="Toggle Sound">🔊</button>
+          <button type="button" id="btn-arena-music" class="btn-icon" data-action="toggle-music" aria-label="Toggle Music">🎵</button>
+          <button type="button" id="btn-arena-pause" class="btn-icon" data-action="pause-match" aria-label="Pause Game">⏸</button>
+        </div>
+      </header>
+
+      <div id="arena-layout" class="arena-layout">
+        <!-- Player 1 Zone -->
+        <div id="player-zone-p1" class="player-zone player-zone-p1">
+          <div id="hud-p1" class="player-hud player-hud-p1">
+            <div class="player-header">
+              <div class="player-identity">
+                <span id="p1-name" class="player-name">Player 1</span>
+                <span id="p1-title" class="player-title-pill">Word Rookie</span>
+              </div>
+              <div class="player-meta-right">
+                <span id="p1-streak" class="streak-badge" hidden>🔥 0</span>
+                <div id="p1-sets" class="set-pips"></div>
+              </div>
+            </div>
+
+            <div id="p1-hearts" class="hearts-row heart-style-ruby"></div>
+            <div id="p1-buffs" class="buffs-row"></div>
+
+            <div class="powerups-row">
+              <button type="button" id="p1-slot-0" class="powerup-btn is-empty" data-action="use-powerup" data-player="0" data-slot="0"></button>
+              <button type="button" id="p1-slot-1" class="powerup-btn is-empty" data-action="use-powerup" data-player="0" data-slot="1"></button>
+            </div>
+
+            <div id="p1-status-overlay" class="player-status-overlay" hidden></div>
+          </div>
+
+          <div id="controls-p1" class="controls-zone controls-p1">
+            <div id="p1-quick-pads" class="quick-pads">
+              <button type="button" class="answer-pad pad-0" data-action="quick-answer" data-player="0" data-option="0">
+                <kbd class="pad-key">A</kbd>
+                <span class="pad-letters">—</span>
+              </button>
+              <button type="button" class="answer-pad pad-1" data-action="quick-answer" data-player="0" data-option="1">
+                <kbd class="pad-key">S</kbd>
+                <span class="pad-letters">—</span>
+              </button>
+              <button type="button" class="answer-pad pad-2" data-action="quick-answer" data-player="0" data-option="2">
+                <kbd class="pad-key">D</kbd>
+                <span class="pad-letters">—</span>
+              </button>
+              <button type="button" class="answer-pad pad-3" data-action="quick-answer" data-player="0" data-option="3">
+                <kbd class="pad-key">F</kbd>
+                <span class="pad-letters">—</span>
+              </button>
+            </div>
+            <div id="p1-buzz-wrap" class="buzz-wrap" hidden>
+              <button type="button" id="btn-p1-buzz" class="buzz-pad buzz-pad-p1" data-action="buzz-in" data-player="0">
+                <span class="buzz-label">🔔 BUZZ!</span>
+                <kbd class="buzz-key">L-Shift / Q</kbd>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Center Stage & Word Card -->
+        <div id="arena-center" class="arena-center">
+          <div id="arena-stage" class="arena-stage">
+            <canvas id="arena-canvas"></canvas>
+
+            <div id="arena-countdown-overlay" class="stage-overlay countdown-overlay" hidden>
+              <span id="arena-countdown-text" class="countdown-text">3</span>
+            </div>
+
+            <div id="arena-banner-overlay" class="stage-overlay banner-overlay" hidden>
+              <span id="arena-banner-text" class="banner-text"></span>
+            </div>
+          </div>
+
+          <div id="word-card" class="word-card">
+            <div class="word-card-meta">
+              <span id="word-category-pill" class="meta-pill">Animals</span>
+              <span id="word-tier-pill" class="meta-pill tier-pill">Tier 1</span>
+              <span id="word-crate-pill" class="meta-pill crate-pill" hidden>🎁 MYSTERY CRATE!</span>
+              <span id="word-sudden-badge" class="meta-pill sudden-pill" hidden>⚡ SUDDEN REVEAL!</span>
+            </div>
+
+            <div class="word-timer-row">
+              <div class="timer-bar">
+                <div id="word-timer-fill" class="timer-bar-fill" style="width: 100%"></div>
+              </div>
+              <span id="word-timer-text" class="timer-text">14.0s</span>
+            </div>
+
+            <div id="word-letters" class="word-letters"></div>
+            <div id="word-reveal-split" class="word-reveal-split" hidden></div>
+            <p id="word-hint" class="word-hint"></p>
+
+            <!-- Buzz & Type Active Input Panel -->
+            <div id="buzz-typing-panel" class="buzz-typing-panel" hidden>
+              <div class="buzz-panel-top">
+                <span id="buzz-active-banner" class="buzz-active-banner">Player 1 Typing!</span>
+                <div class="buzz-timer-wrap">
+                  <div class="timer-bar buzz-timer-bar">
+                    <div id="buzz-timer-fill" class="timer-bar-fill" style="width: 100%"></div>
+                  </div>
+                  <span id="buzz-timer-text" class="timer-text">5.0s</span>
+                </div>
+              </div>
+              <div id="buzz-typed-slots" class="buzz-typed-slots"></div>
+              <div id="buzz-letter-bank" class="buzz-letter-bank"></div>
+              <div class="buzz-actions">
+                <button type="button" id="btn-buzz-backspace" class="btn btn-secondary" data-action="buzz-backspace">⌫ Backspace</button>
+                <button type="button" id="btn-buzz-submit" class="btn btn-primary" data-action="buzz-submit">⚡ STRIKE!</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Player 2 Zone -->
+        <div id="player-zone-p2" class="player-zone player-zone-p2">
+          <div id="hud-p2" class="player-hud player-hud-p2">
+            <div class="player-header">
+              <div class="player-identity">
+                <span id="p2-name" class="player-name">Player 2</span>
+                <span id="p2-bot-badge" class="bot-badge" hidden>CPU</span>
+                <span id="p2-title" class="player-title-pill">Word Rookie</span>
+              </div>
+              <div class="player-meta-right">
+                <span id="p2-streak" class="streak-badge" hidden>🔥 0</span>
+                <div id="p2-sets" class="set-pips"></div>
+              </div>
+            </div>
+
+            <div id="p2-hearts" class="hearts-row heart-style-ruby"></div>
+            <div id="p2-buffs" class="buffs-row"></div>
+
+            <div class="powerups-row">
+              <button type="button" id="p2-slot-0" class="powerup-btn is-empty" data-action="use-powerup" data-player="1" data-slot="0"></button>
+              <button type="button" id="p2-slot-1" class="powerup-btn is-empty" data-action="use-powerup" data-player="1" data-slot="1"></button>
+            </div>
+
+            <div id="p2-status-overlay" class="player-status-overlay" hidden></div>
+          </div>
+
+          <div id="controls-p2" class="controls-zone controls-p2">
+            <div id="p2-quick-pads" class="quick-pads">
+              <button type="button" class="answer-pad pad-0" data-action="quick-answer" data-player="1" data-option="0">
+                <kbd class="pad-key">J / ←</kbd>
+                <span class="pad-letters">—</span>
+              </button>
+              <button type="button" class="answer-pad pad-1" data-action="quick-answer" data-player="1" data-option="1">
+                <kbd class="pad-key">K / ↑</kbd>
+                <span class="pad-letters">—</span>
+              </button>
+              <button type="button" class="answer-pad pad-2" data-action="quick-answer" data-player="1" data-option="2">
+                <kbd class="pad-key">L / ↓</kbd>
+                <span class="pad-letters">—</span>
+              </button>
+              <button type="button" class="answer-pad pad-3" data-action="quick-answer" data-player="1" data-option="3">
+                <kbd class="pad-key">; / →</kbd>
+                <span class="pad-letters">—</span>
+              </button>
+            </div>
+            <div id="p2-buzz-wrap" class="buzz-wrap" hidden>
+              <button type="button" id="btn-p2-buzz" class="buzz-pad buzz-pad-p2" data-action="buzz-in" data-player="1">
+                <span class="buzz-label">🔔 BUZZ!</span>
+                <kbd class="buzz-key">R-Shift / P</kbd>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== RESULTS SCREEN ==================== -->
+    <section id="screen-results" class="screen" data-screen="RESULTS" hidden>
+      <div class="results-card panel">
+        <img src="assets/ui/trophy.png" alt="Winner Trophy" class="results-trophy">
+        <h1 id="results-winner-banner" class="results-winner-banner">Player 1 Wins!</h1>
+        <div id="results-set-score" class="results-set-score">2 - 0</div>
+
+        <div class="results-rewards">
+          <div class="reward-box">
+            <img src="assets/ui/coin.png" alt="Coins" class="icon-coin">
+            <span id="results-coins-breakdown">+50 Coins</span>
+          </div>
+          <div class="reward-box">
+            <span class="xp-star">⭐</span>
+            <span id="results-xp-breakdown">+100 XP</span>
+          </div>
+          <div id="results-level-pill" class="pill level-pill">Lv.1</div>
+          <div id="results-streak-pill" class="pill streak-pill" hidden>🔥 2 Win Streak</div>
+        </div>
+
+        <div id="results-titles-unlocked" class="titles-unlocked-banner" hidden></div>
+
+        <div id="results-rematch-bar" class="rematch-bar">
+          <div id="results-rematch-prompt" class="rematch-prompt">Loser Picks Next Category!</div>
+          <div id="results-rematch-categories" class="rematch-categories"></div>
+        </div>
+
+        <div class="results-footer-actions">
+          <button type="button" id="btn-results-setup" class="btn btn-secondary" data-action="goto-setup">⚙️ Edit Setup</button>
+          <button type="button" id="btn-results-menu" class="btn btn-ghost" data-action="goto-menu">🏠 Main Menu</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== DAILY CHALLENGE SCREEN ==================== -->
+    <section id="screen-daily" class="screen" data-screen="DAILY" hidden>
+      <header class="screen-header">
+        <button type="button" id="btn-daily-back" class="btn btn-ghost" data-action="goto-menu">← Back</button>
+        <h1 class="screen-title">Daily Challenge</h1>
+        <div class="daily-header-meta">
+          <span id="daily-date" class="pill">2026-01-01</span>
+          <span id="daily-streak-pill" class="pill">🔥 0 Day Streak</span>
+        </div>
+      </header>
+
+      <!-- Daily Ready Banner (shown before start or if already cleared today) -->
+      <div id="daily-intro-view" class="panel daily-intro-card">
+        <h2 id="daily-intro-title">5 Escalating Words • Par Time 35.0s</h2>
+        <p id="daily-intro-desc">Solve all 5 words as fast as possible! Wrong answers add +1.5s penalty.</p>
+        <div id="daily-already-cleared-box" class="daily-cleared-box" hidden></div>
+        <button type="button" id="btn-daily-start" class="btn btn-primary btn-xl" data-action="start-daily">
+          ▶ Start Daily Run
+        </button>
+      </div>
+
+      <!-- Daily Active Play View -->
+      <div id="daily-play-view" class="daily-play-view" hidden>
+        <div class="daily-status-bar panel">
+          <span id="daily-progress" class="daily-progress">Word 1 / 5</span>
+          <div class="daily-timer-group">
+            <span id="daily-timer" class="daily-timer">00.0s</span>
+            <span class="daily-par-label">/ Par 35.0s</span>
+            <span id="daily-penalty-flash" class="penalty-flash" hidden>+1.5s!</span>
+          </div>
+        </div>
+
+        <div id="daily-word-card" class="word-card daily-word-card">
+          <div class="word-card-meta">
+            <span id="daily-category-pill" class="meta-pill">Animals</span>
+            <span id="daily-tier-pill" class="meta-pill tier-pill">Tier 1</span>
+          </div>
+          <div id="daily-word-letters" class="word-letters"></div>
+          <p id="daily-word-hint" class="word-hint"></p>
+        </div>
+
+        <div id="daily-quick-pads" class="quick-pads daily-quick-pads">
+          <button type="button" class="answer-pad pad-0" data-action="daily-answer" data-option="0">
+            <kbd class="pad-key">A / 1</kbd>
+            <span class="pad-letters">—</span>
+          </button>
+          <button type="button" class="answer-pad pad-1" data-action="daily-answer" data-option="1">
+            <kbd class="pad-key">S / 2</kbd>
+            <span class="pad-letters">—</span>
+          </button>
+          <button type="button" class="answer-pad pad-2" data-action="daily-answer" data-option="2">
+            <kbd class="pad-key">D / 3</kbd>
+            <span class="pad-letters">—</span>
+          </button>
+          <button type="button" class="answer-pad pad-3" data-action="daily-answer" data-option="3">
+            <kbd class="pad-key">F / 4</kbd>
+            <span class="pad-letters">—</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Daily Completion View -->
+      <div id="daily-results-view" class="panel daily-results-card" hidden>
+        <h2>🎉 Daily Challenge Complete!</h2>
+        <div id="daily-final-time" class="daily-final-time">00.0s</div>
+        <div id="daily-par-badge" class="badge">Par Cleared!</div>
+        <div id="daily-final-mistakes" class="daily-final-mistakes">Mistakes: 0</div>
+        <div id="daily-rewards-summary" class="daily-rewards-summary"></div>
+        <div id="daily-best-stats" class="daily-best-stats"></div>
+        <button type="button" id="btn-daily-done" class="btn btn-primary btn-lg" data-action="goto-menu">🏠 Back to Menu</button>
+      </div>
+    </section>
+
+    <!-- ==================== SHOP / LOCKER SCREEN ==================== -->
+    <section id="screen-shop" class="screen" data-screen="SHOP" hidden>
+      <header class="screen-header">
+        <button type="button" id="btn-shop-back" class="btn btn-ghost" data-action="shop-back">← Back</button>
+        <h1 class="screen-title">Locker &amp; Shop</h1>
+        <div class="pill coin-pill">
+          <img src="assets/ui/coin.png" alt="Coins" class="icon-coin">
+          <span id="shop-coins">0</span>
+        </div>
+      </header>
+
+      <div class="shop-controls">
+        <div id="shop-tabs" class="shop-tabs">
+          <button type="button" class="tab-btn is-selected" data-action="shop-tab" data-tab="throwables">Throwables</button>
+          <button type="button" class="tab-btn" data-action="shop-tab" data-tab="characters">Characters</button>
+          <button type="button" class="tab-btn" data-action="shop-tab" data-tab="heartStyles">Hearts</button>
+          <button type="button" class="tab-btn" data-action="shop-tab" data-tab="arenas">Arenas</button>
+          <button type="button" class="tab-btn" data-action="shop-tab" data-tab="titles">Titles</button>
+        </div>
+
+        <div id="shop-player-target" class="segmented-group">
+          <button type="button" class="seg-btn is-selected" data-action="shop-target" data-target="p1">Equip for P1</button>
+          <button type="button" class="seg-btn" data-action="shop-target" data-target="p2">Equip for P2</button>
+        </div>
+      </div>
+
+      <div id="shop-grid" class="shop-grid"></div>
+    </section>
+
+    <!-- ==================== LEADERBOARD SCREEN ==================== -->
+    <section id="screen-leaderboard" class="screen" data-screen="LEADERBOARD" hidden>
+      <header class="screen-header">
+        <button type="button" id="btn-lb-back" class="btn btn-ghost" data-action="goto-menu">← Back</button>
+        <h1 class="screen-title">Local Leaderboard</h1>
+        <button type="button" id="btn-lb-reset" class="btn btn-danger" data-action="open-reset-modal">🗑️ Reset Stats</button>
+      </header>
+
+      <div id="leaderboard-table-wrap" class="panel leaderboard-wrap"></div>
+    </section>
+
+    <!-- ==================== HOW TO PLAY SCREEN ==================== -->
+    <section id="screen-howto" class="screen" data-screen="HOWTO" hidden>
+      <header class="screen-header">
+        <button type="button" id="btn-howto-back" class="btn btn-ghost" data-action="goto-menu">← Back</button>
+        <h1 class="screen-title">How to Play</h1>
+        <span></span>
+      </header>
+
+      <div class="howto-grid">
+        <div class="panel howto-card">
+          <h2>⚔️ Core Rules</h2>
+          <ul>
+            <li>Each player starts every set with <strong>5 Hearts</strong>.</li>
+            <li>Solve the masked word first to launch your throwable across the arena and shatter <strong>1 Heart</strong> (or <strong>2 Hearts</strong> with Double Throw!).</li>
+            <li>Win <strong>2 Sets</strong> (Best of 3) or <strong>3 Sets</strong> (Best of 5) to win the match.</li>
+            <li>As hearts drop, words scale from <strong>Tier 1 (14s)</strong> to <strong>Tier 2 (11s)</strong> and <strong>Tier 3 (9s)</strong>.</li>
+            <li>If time runs out, <strong>Sudden Reveal!</strong> fills 1 letter and grants +5.0s bonus time.</li>
+          </ul>
+        </div>
+
+        <div class="panel howto-card">
+          <h2>🎮 Two Input Modes</h2>
+          <ul>
+            <li><strong>Quick-Strike Race (Default):</strong> Both players race to pick the correct missing-letter combo from 4 choices. Wrong pick locks you out for <strong>1.8s</strong>!</li>
+            <li><strong>Buzz &amp; Type:</strong> Hit <strong>BUZZ!</strong> first to get <strong>5.0s</strong> to fill the blanks using your keyboard or the 8-tile Letter Bank. Miss or time out, and your opponent gets an uncontested <strong>5.0s Counter-Strike!</strong></li>
+          </ul>
+        </div>
+
+        <div class="panel howto-card howto-powerups-card">
+          <h2>⚡ Power-Ups (Max 2 Slots)</h2>
+          <p class="howto-note">Start each match with 1 random power-up. Solve 2 words in a row—or win a Mystery Crate round—for more!</p>
+          <div id="howto-powerups-list" class="howto-powerups-list"></div>
+        </div>
+
+        <div class="panel howto-card">
+          <h2>⌨️ Controls &amp; Keybindings</h2>
+          <table class="howto-keys-table">
+            <thead>
+              <tr>
+                <th>Action</th>
+                <th>Player 1</th>
+                <th>Player 2</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Quick-Strike 1–4</td>
+                <td><kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> <kbd>F</kbd></td>
+                <td><kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd> <kbd>;</kbd> or <kbd>←</kbd> <kbd>↑</kbd> <kbd>↓</kbd> <kbd>→</kbd></td>
+              </tr>
+              <tr>
+                <td>Quick-Strike Power-Ups</td>
+                <td><kbd>Q</kbd> / <kbd>E</kbd></td>
+                <td><kbd>U</kbd> / <kbd>O</kbd></td>
+              </tr>
+              <tr>
+                <td>Buzz &amp; Type: Buzz In</td>
+                <td><kbd>Left Shift</kbd> / <kbd>Q</kbd></td>
+                <td><kbd>Right Shift</kbd> / <kbd>P</kbd></td>
+              </tr>
+              <tr>
+                <td>Buzz Pre-Buzz Power-Ups</td>
+                <td><kbd>1</kbd> / <kbd>2</kbd></td>
+                <td><kbd>9</kbd> / <kbd>0</kbd></td>
+              </tr>
+              <tr>
+                <td>Buzz Typing</td>
+                <td colspan="2"><kbd>A–Z</kbd>, <kbd>Backspace</kbd>, <kbd>Enter</kbd> (or tap Letter Bank)</td>
+              </tr>
+              <tr>
+                <td>Pause / Resume</td>
+                <td colspan="2"><kbd>Esc</kbd></td>
+              </tr>
+            </tbody>
+          </table>
+          <p class="howto-note">📱 On portrait phones/tablets, use <strong>🔄 Flip P2</strong> to face each other across one device!</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== PAUSE MODAL ==================== -->
+  <div id="modal-pause" class="modal" role="dialog" aria-modal="true" aria-labelledby="pause-modal-title" hidden>
+    <div class="modal-backdrop" data-action="resume-match"></div>
+    <div class="modal-card panel">
+      <h2 id="pause-modal-title">⏸ Match Paused</h2>
+      <div class="modal-actions">
+        <button type="button" id="btn-pause-resume" class="btn btn-primary btn-lg" data-action="resume-match">▶ Resume</button>
+        <button type="button" id="btn-pause-restart" class="btn btn-secondary" data-action="restart-match">🔄 Restart Match</button>
+        <button type="button" id="btn-pause-flip" class="btn btn-card" data-action="toggle-flip-p2">🔄 Flip P2 Portrait</button>
+        <button type="button" id="btn-pause-exit" class="btn btn-ghost" data-action="exit-match">🏠 Exit to Menu</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== CONFIRM RESET MODAL ==================== -->
+  <div id="modal-confirm-reset" class="modal" role="dialog" aria-modal="true" aria-labelledby="reset-modal-title" hidden>
+    <div class="modal-backdrop" data-action="close-reset-modal"></div>
+    <div class="modal-card panel">
+      <h2 id="reset-modal-title">Reset Leaderboard Stats?</h2>
+      <p>This will permanently erase all local player wins, losses, streaks, and fastest solve times. Your coins and unlocked items will be kept.</p>
+      <div class="modal-actions modal-actions-row">
+        <button type="button" id="btn-reset-cancel" class="btn btn-secondary" data-action="close-reset-modal">Cancel</button>
+        <button type="button" id="btn-reset-confirm" class="btn btn-danger" data-action="confirm-reset-stats">Yes, Reset Stats</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scripts in deterministic dependency order -->
+  <script src="src/wordsFallback.js"></script>
+  <script src="src/storage.js"></script>
+  <script src="src/state.js"></script>
+  <script src="src/audio.js"></script>
+  <script src="src/engine.js"></script>
+  <script src="src/bot.js"></script>
+  <script src="src/daily.js"></script>
+  <script src="src/renderer.js"></script>
+  <script src="src/ui.js"></script>
+  <script src="src/main.js"></script>
+</body>
+</html>
