@@ -31,6 +31,54 @@
     ['', '']
   ];
 
+  var CATEGORY_EMOJIS = {
+    'Animals': '🐾',
+    'Food & Drink': '🍕',
+    'Science & Space': '🪐',
+    'Sports & Games': '⚽',
+    'Nature & World': '🌍',
+    'Everyday Tech': '💻'
+  };
+
+  var HOME_THEME_META = [
+    { id: 'playground', label: '☀️ Park' },
+    { id: 'space', label: '🚀 Space' },
+    { id: 'volcano', label: '🌋 Volcano' },
+    { id: 'candy', label: '🍬 Candy' }
+  ];
+
+  var HOME_NAME_STORAGE_KEY = 'wsd_home_name';
+
+  function formatCategoryLabel(category) {
+    var cat = String(category || 'All');
+    var emoji = CATEGORY_EMOJIS[cat];
+    return emoji ? (emoji + ' ' + cat) : cat;
+  }
+
+  function loadSavedHomeName() {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        var saved = localStorage.getItem(HOME_NAME_STORAGE_KEY);
+        if (saved && saved.trim()) {
+          return saved.trim().slice(0, 14);
+        }
+      }
+    } catch (e) {
+      // Ignore storage errors
+    }
+    return 'Player 1';
+  }
+
+  function saveHomeName(name) {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(HOME_NAME_STORAGE_KEY, String(name || '').slice(0, 14));
+      }
+    } catch (e) {
+      // Ignore storage errors
+    }
+  }
+
   var uiState = {
     currentScreen: 'MENU',
     shopReturnScreen: 'MENU',
@@ -51,7 +99,8 @@
       bestOf: 3,
       category: 'All',
       arena: 'playground',
-      joinCode: ''
+      joinCode: '',
+      pendingJoinCode: ''
     },
     directTyping: {
       wordId: null,
@@ -115,8 +164,12 @@
     dom.menuXpBarFill = $('menu-xp-bar-fill');
     dom.menuXpText = $('menu-xp-text');
     dom.menuDailyBadge = $('menu-daily-badge');
+    dom.inputHomeName = $('input-home-name');
+    dom.homeThemePills = $('home-theme-pills');
+    dom.inputHomeRoomCode = $('input-home-room-code');
 
     // Lobby
+    dom.lobbyStatusBanner = $('lobby-status-banner');
     dom.lobbyCreateJoinView = $('lobby-create-join-view');
     dom.lobbyActiveView = $('lobby-active-view');
     dom.inputLobbyName = $('input-lobby-name');
@@ -160,6 +213,7 @@
     dom.qwertyKeyboard = $('qwerty-keyboard');
 
     dom.wordCategoryPill = $('word-category-pill');
+    dom.wordLengthPill = $('word-length-pill');
     dom.wordTierPill = $('word-tier-pill');
     dom.wordCratePill = $('word-crate-pill');
     dom.wordSuddenBadge = $('word-sudden-badge');
@@ -270,6 +324,16 @@
         : true;
     }
 
+    var savedName = loadSavedHomeName();
+    uiState.setup.p1Name = savedName;
+    uiState.lobby.name = savedName;
+    if (WSD.Storage && typeof WSD.Storage.getEquipped === 'function') {
+      var eqInit = WSD.Storage.getEquipped();
+      if (eqInit && eqInit.arena) {
+        uiState.lobby.arena = eqInit.arena;
+      }
+    }
+
     if (WSD.Renderer && typeof WSD.Renderer.init === 'function' && dom.bgCanvas) {
       WSD.Renderer.init(dom.bgCanvas);
     }
@@ -284,10 +348,48 @@
     bindSetupInputListeners();
   }
 
+  function syncPlayerNameInputs(val, sourceEl) {
+    var clean = String(val || '').slice(0, 14);
+    uiState.setup.p1Name = clean;
+    uiState.lobby.name = clean;
+    saveHomeName(clean);
+    if (dom.inputHomeName && dom.inputHomeName !== sourceEl && dom.inputHomeName.value !== clean) {
+      dom.inputHomeName.value = clean;
+    }
+    if (dom.inputP1Name && dom.inputP1Name !== sourceEl && dom.inputP1Name.value !== clean) {
+      dom.inputP1Name.value = clean;
+    }
+    if (dom.inputLobbyName && dom.inputLobbyName !== sourceEl && dom.inputLobbyName.value !== clean) {
+      dom.inputLobbyName.value = clean;
+    }
+  }
+
   function bindSetupInputListeners() {
+    if (dom.inputHomeName) {
+      dom.inputHomeName.addEventListener('input', function () {
+        syncPlayerNameInputs(dom.inputHomeName.value, dom.inputHomeName);
+      });
+    }
+    if (dom.inputHomeRoomCode) {
+      dom.inputHomeRoomCode.addEventListener('input', function () {
+        var cleaned = dom.inputHomeRoomCode.value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 4);
+        dom.inputHomeRoomCode.value = cleaned;
+        uiState.lobby.joinCode = cleaned;
+        if (dom.inputRoomCode && dom.inputRoomCode.value !== cleaned) {
+          dom.inputRoomCode.value = cleaned;
+        }
+      });
+      dom.inputHomeRoomCode.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          var joinBtn = $('btn-home-join-room');
+          if (joinBtn) joinBtn.click();
+        }
+      });
+    }
     if (dom.inputP1Name) {
       dom.inputP1Name.addEventListener('input', function () {
-        uiState.setup.p1Name = dom.inputP1Name.value.slice(0, 14);
+        syncPlayerNameInputs(dom.inputP1Name.value, dom.inputP1Name);
       });
     }
     if (dom.inputP2Name) {
@@ -299,7 +401,7 @@
     }
     if (dom.inputLobbyName) {
       dom.inputLobbyName.addEventListener('input', function () {
-        uiState.lobby.name = dom.inputLobbyName.value.slice(0, 14);
+        syncPlayerNameInputs(dom.inputLobbyName.value, dom.inputLobbyName);
       });
     }
     if (dom.inputRoomCode) {
@@ -307,6 +409,9 @@
         var cleaned = dom.inputRoomCode.value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 4);
         dom.inputRoomCode.value = cleaned;
         uiState.lobby.joinCode = cleaned;
+        if (dom.inputHomeRoomCode && dom.inputHomeRoomCode.value !== cleaned) {
+          dom.inputHomeRoomCode.value = cleaned;
+        }
       });
     }
   }
@@ -468,6 +573,50 @@
         dom.menuDailyBadge.className = 'badge badge-ready';
       }
     }
+
+    if (dom.inputHomeName && dom.inputHomeName.value !== uiState.setup.p1Name) {
+      dom.inputHomeName.value = uiState.setup.p1Name;
+    }
+    if (dom.inputHomeRoomCode && uiState.lobby.joinCode && dom.inputHomeRoomCode.value !== uiState.lobby.joinCode) {
+      dom.inputHomeRoomCode.value = uiState.lobby.joinCode;
+    }
+    renderHomeThemePills();
+  }
+
+  function renderHomeThemePills() {
+    if (!dom.homeThemePills || !WSD.Storage || !WSD.State) {
+      return;
+    }
+    var data = WSD.Storage.load();
+    var unlockedArenas = (data.unlocked && data.unlocked.arenas) || ['playground', 'space'];
+    var equippedArena = (data.equipped && data.equipped.arena) || 'playground';
+    var html = '';
+    for (var i = 0; i < HOME_THEME_META.length; i++) {
+      var t = HOME_THEME_META[i];
+      var isUnlocked = unlockedArenas.indexOf(t.id) !== -1;
+      var isSelected = equippedArena === t.id;
+      var item = WSD.State.getCatalogItem('arenas', t.id);
+      var label = isUnlocked ? t.label : (t.label + ' 🔒 ' + (item ? item.price : ''));
+      html += '<button type="button" class="theme-pill' + (isSelected ? ' is-selected' : '') + (!isUnlocked ? ' is-locked' : '') + '" data-action="home-theme" data-arena="' + escapeHtml(t.id) + '">' + escapeHtml(label) + '</button>';
+    }
+    dom.homeThemePills.innerHTML = html;
+  }
+
+  function setLobbyBanner(message, variant) {
+    if (!dom.lobbyStatusBanner) return;
+    if (!message) {
+      dom.lobbyStatusBanner.hidden = true;
+      dom.lobbyStatusBanner.textContent = '';
+      dom.lobbyStatusBanner.className = 'lobby-status-banner';
+      return;
+    }
+    dom.lobbyStatusBanner.hidden = false;
+    dom.lobbyStatusBanner.textContent = message;
+    dom.lobbyStatusBanner.className = 'lobby-status-banner' + (variant ? ' is-' + variant : '');
+  }
+
+  function clearLobbyBanner() {
+    setLobbyBanner('', '');
   }
 
   function buildCategoryChips() {
@@ -959,7 +1108,7 @@
     }
   }
 
-  function buildMaskedWordTilesHtml(word, revealIndices, flashIdx, typedLetters) {
+  function buildMaskedWordTilesHtml(word, revealIndices, flashIdx, typedLetters, lockedBlanks) {
     var html = '';
     var cursorPlaced = false;
     for (var i = 0; i < word.word.length; i++) {
@@ -968,12 +1117,15 @@
       var isGlobal = word.globalRevealedIndices.indexOf(i) !== -1;
       var isExtra = revealIndices && revealIndices.indexOf(i) !== -1;
       var isRevealed = !isBlank || isGlobal || isExtra;
-      var typedChar = (isBlank && !isRevealed && Array.isArray(typedLetters)) ? typedLetters[blankPos] : null;
-      var ch = isRevealed ? word.word[i] : (typedChar || '');
+      var lockedChar = (isBlank && !isRevealed && lockedBlanks && lockedBlanks[i]) ? lockedBlanks[i] : null;
+      var typedChar = (isBlank && !isRevealed && !lockedChar && Array.isArray(typedLetters)) ? typedLetters[blankPos] : null;
+      var ch = isRevealed ? word.word[i] : (lockedChar || typedChar || '');
       var cls = 'letter-box';
       if (isBlank && !isRevealed) {
         cls += ' is-blank';
-        if (typedChar) {
+        if (lockedChar) {
+          cls += ' is-locked-correct';
+        } else if (typedChar) {
           cls += ' is-filled';
         } else if (!cursorPlaced && Array.isArray(typedLetters)) {
           cls += ' is-active-blank';
@@ -990,6 +1142,24 @@
     return html;
   }
 
+  function syncQwertyKeyStates(keyStates) {
+    if (!dom.qwertyKeyboard) return;
+    var ks = keyStates || {};
+    var keys = Object.keys(ks).sort();
+    var sig = keys.map(function (k) { return k + '=' + ks[k]; }).join(',');
+    if (uiState.hudCache.keyStatesSig === sig) return;
+    uiState.hudCache.keyStatesSig = sig;
+    var btns = dom.qwertyKeyboard.querySelectorAll('.qwerty-key[data-key]');
+    for (var i = 0; i < btns.length; i++) {
+      var k = btns[i].getAttribute('data-key');
+      if (!k || k === 'BACKSPACE' || k === 'ENTER') continue;
+      var st = ks[k] || '';
+      btns[i].classList.toggle('is-correct', st === 'correct');
+      btns[i].classList.toggle('is-present', st === 'present');
+      btns[i].classList.toggle('is-absent', st === 'absent');
+    }
+  }
+
   function resetDirectTyping(word) {
     if (uiState.directTyping.wrongTimerId) {
       clearTimeout(uiState.directTyping.wrongTimerId);
@@ -998,6 +1168,7 @@
     var count = word && Array.isArray(word.blankIndices) ? word.blankIndices.length : 0;
     uiState.directTyping.wordId = word ? word.id : null;
     uiState.directTyping.typedLetters = new Array(count).fill(null);
+    uiState.hudCache.keyStatesSig = null;
   }
 
   function isDirectBlankRevealed(matchState, word, blankPos) {
@@ -1008,9 +1179,25 @@
     return false;
   }
 
+  function isDirectBlankLocked(matchState, word, blankPos) {
+    var idx = word.blankIndices[blankPos];
+    var p0 = matchState.players && matchState.players[0];
+    return Boolean(p0 && p0.lockedBlanks && p0.lockedBlanks[idx]);
+  }
+
+  function clearDirectNonLockedTyped(matchState) {
+    if (!matchState || !matchState.word) return;
+    var word = matchState.word;
+    var p0 = matchState.players && matchState.players[0];
+    var locked = (p0 && p0.lockedBlanks) ? p0.lockedBlanks : {};
+    uiState.directTyping.typedLetters = word.blankIndices.map(function (wordIdx) {
+      return locked[wordIdx] ? locked[wordIdx] : null;
+    });
+  }
+
   function isDirectWordComplete(matchState, word) {
     for (var i = 0; i < word.blankIndices.length; i++) {
-      if (!isDirectBlankRevealed(matchState, word, i) && !uiState.directTyping.typedLetters[i]) {
+      if (!isDirectBlankRevealed(matchState, word, i) && !isDirectBlankLocked(matchState, word, i) && !uiState.directTyping.typedLetters[i]) {
         return false;
       }
     }
@@ -1019,9 +1206,12 @@
 
   function buildDirectGuessString(matchState, word) {
     var out = [];
+    var p0 = matchState.players && matchState.players[0];
+    var locked = (p0 && p0.lockedBlanks) ? p0.lockedBlanks : {};
     for (var i = 0; i < word.blankIndices.length; i++) {
       if (!isDirectBlankRevealed(matchState, word, i)) {
-        var ch = uiState.directTyping.typedLetters[i];
+        var wordIdx = word.blankIndices[i];
+        var ch = locked[wordIdx] ? locked[wordIdx] : uiState.directTyping.typedLetters[i];
         if (!ch) return '';
         out.push(ch);
       }
@@ -1044,7 +1234,7 @@
     if (ch.length !== 1 || ch < 'A' || ch > 'Z') return;
 
     for (var i = 0; i < word.blankIndices.length; i++) {
-      if (!isDirectBlankRevealed(matchState, word, i) && !uiState.directTyping.typedLetters[i]) {
+      if (!isDirectBlankRevealed(matchState, word, i) && !isDirectBlankLocked(matchState, word, i) && !uiState.directTyping.typedLetters[i]) {
         uiState.directTyping.typedLetters[i] = ch;
         uiState.hudCache.wordKey = '';
         if (isDirectWordComplete(matchState, word)) {
@@ -1063,7 +1253,7 @@
     if (uiState.directTyping.wordId !== word.id) return;
 
     for (var i = word.blankIndices.length - 1; i >= 0; i--) {
-      if (!isDirectBlankRevealed(matchState, word, i) && uiState.directTyping.typedLetters[i]) {
+      if (!isDirectBlankRevealed(matchState, word, i) && !isDirectBlankLocked(matchState, word, i) && uiState.directTyping.typedLetters[i]) {
         uiState.directTyping.typedLetters[i] = null;
         uiState.hudCache.wordKey = '';
         return;
@@ -1163,7 +1353,10 @@
     var metaKey = word.id + ':' + word.tier + ':' + (word.hasCrate ? 1 : 0) + ':' + (word.suddenRevealUsed ? 1 : 0);
     if (cache.metaKey !== metaKey) {
       cache.metaKey = metaKey;
-      dom.wordCategoryPill.textContent = word.category;
+      dom.wordCategoryPill.textContent = formatCategoryLabel(word.category);
+      if (dom.wordLengthPill) {
+        dom.wordLengthPill.textContent = word.word.length + ' LETTERS';
+      }
       dom.wordTierPill.textContent = 'Tier ' + word.tier;
       dom.wordTierPill.className = 'meta-pill tier-pill tier-' + word.tier;
       dom.wordCratePill.hidden = !word.hasCrate;
@@ -1193,13 +1386,15 @@
     var globalRev = word.globalRevealedIndices.join(',');
     var flashIdx = matchState.phase === PHASES.BUZZ_COUNTER ? word.counterFlashIndex : null;
     var typedSig = isDirectMode ? uiState.directTyping.typedLetters.map(function (c) { return c || '_'; }).join('') : '';
-    var wordKey = word.id + ':' + globalRev + ':' + flashIdx + ':' + p1Rev + ':' + p2Rev + ':' + typedSig;
+    var p0Locked = (isDirectMode && matchState.players[0].lockedBlanks) ? matchState.players[0].lockedBlanks : {};
+    var lockedSig = isDirectMode ? Object.keys(p0Locked).sort().map(function (k) { return k + '=' + p0Locked[k]; }).join(',') : '';
+    var wordKey = word.id + ':' + globalRev + ':' + flashIdx + ':' + p1Rev + ':' + p2Rev + ':' + typedSig + ':' + lockedSig;
 
     if (cache.wordKey !== wordKey) {
       cache.wordKey = wordKey;
       var p0Reveal = isDirectMode ? matchState.players[0].revealedExtraIndices : null;
       var typedArr = isDirectMode ? uiState.directTyping.typedLetters : null;
-      dom.wordLetters.innerHTML = buildMaskedWordTilesHtml(word, p0Reveal, flashIdx, typedArr);
+      dom.wordLetters.innerHTML = buildMaskedWordTilesHtml(word, p0Reveal, flashIdx, typedArr, p0Locked);
 
       var hasSplitReveal = !isDirectMode && (p1Rev !== '' || p2Rev !== '');
       dom.wordRevealSplit.hidden = !hasSplitReveal;
@@ -1213,6 +1408,10 @@
         }
         dom.wordRevealSplit.innerHTML = splitHtml;
       }
+    }
+
+    if (isDirectMode) {
+      syncQwertyKeyStates(matchState.players[0].keyStates);
     }
 
     // Buzz & Type panel
@@ -1330,8 +1529,9 @@
           if (matchState && matchState.mode === 'qwerty_direct') {
             triggerWordLettersWrongShake(function () {
               if (matchState.word) {
-                resetDirectTyping(matchState.word);
+                clearDirectNonLockedTyped(matchState);
                 uiState.hudCache.wordKey = '';
+                uiState.hudCache.keyStatesSig = null;
               }
             });
           } else {
@@ -1612,7 +1812,7 @@
         dom.dailyProgress.textContent = 'Word ' + (dState.currentIndex + 1) + ' / ' + dState.words.length;
       }
       if (dom.dailyCategoryPill) {
-        dom.dailyCategoryPill.textContent = word.category;
+        dom.dailyCategoryPill.textContent = formatCategoryLabel(word.category);
       }
       if (dom.dailyTierPill) {
         dom.dailyTierPill.textContent = 'Tier ' + word.tier;
@@ -1934,6 +2134,7 @@
     var blankIndices = Array.isArray(cw.blankIndices) ? cw.blankIndices : [];
     var revealedIndices = Array.isArray(cw.revealedIndices) ? cw.revealedIndices : [];
     var privateReveals = cw.privateReveals || {};
+    var lockedBlanks = cw.lockedBlanks || {};
     var typedLetters = Array.isArray(cw.typedLetters) ? cw.typedLetters : [];
     var pattern = Array.isArray(cw.pattern) ? cw.pattern : [];
 
@@ -1947,13 +2148,16 @@
       var privCh = privateReveals[i] || null;
       var isGlobalRev = revealedIndices.indexOf(i) !== -1;
       var isRevealed = !isBlank || isGlobalRev || Boolean(patCh) || Boolean(privCh);
-      var typedCh = (!isRevealed && blankPos !== -1) ? typedLetters[blankPos] : null;
-      var displayCh = patCh || privCh || typedCh || '';
+      var lockedCh = (!isRevealed && lockedBlanks[i]) ? lockedBlanks[i] : null;
+      var typedCh = (!isRevealed && !lockedCh && blankPos !== -1) ? typedLetters[blankPos] : null;
+      var displayCh = patCh || privCh || lockedCh || typedCh || '';
 
       var cls = 'letter-box';
       if (isBlank && !isRevealed) {
         cls += ' is-blank';
-        if (typedCh) {
+        if (lockedCh) {
+          cls += ' is-locked-correct';
+        } else if (typedCh) {
           cls += ' is-filled';
         } else if (!cursorPlaced) {
           cls += ' is-active-blank';
@@ -2173,7 +2377,11 @@
     var metaKey = cw.wordId + ':' + cw.tier + ':' + (cw.hasCrate ? 1 : 0) + ':' + cw.revealedIndices.length;
     if (cache.metaKey !== metaKey) {
       cache.metaKey = metaKey;
-      dom.wordCategoryPill.textContent = cw.category;
+      dom.wordCategoryPill.textContent = formatCategoryLabel(cw.category);
+      if (dom.wordLengthPill) {
+        var cwLen = cw.length || (cw.pattern ? cw.pattern.length : 0);
+        dom.wordLengthPill.textContent = cwLen + ' LETTERS';
+      }
       dom.wordTierPill.textContent = 'Tier ' + cw.tier;
       dom.wordTierPill.className = 'meta-pill tier-pill tier-' + cw.tier;
       dom.wordCratePill.hidden = !cw.hasCrate;
@@ -2194,11 +2402,13 @@
 
     var typedSig = cw.typedLetters.map(function (c) { return c || '_'; }).join('');
     var privSig = Object.keys(cw.privateReveals || {}).sort().map(function (k) { return k + '=' + cw.privateReveals[k]; }).join(',');
-    var wordKey = cw.wordId + ':' + cw.revealedIndices.join(',') + ':' + privSig + ':' + typedSig;
+    var lockSig = Object.keys(cw.lockedBlanks || {}).sort().map(function (k) { return k + '=' + cw.lockedBlanks[k]; }).join(',');
+    var wordKey = cw.wordId + ':' + cw.revealedIndices.join(',') + ':' + privSig + ':' + lockSig + ':' + typedSig;
     if (cache.wordKey !== wordKey) {
       cache.wordKey = wordKey;
       dom.wordLetters.innerHTML = buildOnlineWordTilesHtml(cw);
     }
+    syncQwertyKeyStates(cw.keyStates);
   }
 
   function renderOnlineResults(msg, storageReward) {
@@ -2283,7 +2493,10 @@
     setSetupOption: setSetupOption,
     setLobbyOption: setLobbyOption,
     getLobbyLoadout: getLobbyLoadout,
+    setLobbyBanner: setLobbyBanner,
+    clearLobbyBanner: clearLobbyBanner,
     renderLobby: renderLobby,
+    renderHomeThemePills: renderHomeThemePills,
     setShopTab: setShopTab,
     setShopTarget: setShopTarget,
     renderMenu: renderMenu,

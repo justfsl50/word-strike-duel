@@ -79,13 +79,14 @@
   var preloadStarted = false;
 
   var animTimeMs = 0;
+  var hitStopMs = 0;
   var shakeMs = 0;
   var shakeDurationMs = 260;
   var shakeIntensity = 0;
 
   var fighterFx = [
-    { recoilMs: 0, recoilDir: -1, lungeMs: 0, wobbleMs: 0, jumpMs: 0, freezeBurstMs: 0 },
-    { recoilMs: 0, recoilDir: 1, lungeMs: 0, wobbleMs: 0, jumpMs: 0, freezeBurstMs: 0 }
+    { recoilMs: 0, recoilDir: -1, lungeMs: 0, wobbleMs: 0, jumpMs: 0, freezeBurstMs: 0, hitFlashWhiteMs: 0, dizzyMs: 0 },
+    { recoilMs: 0, recoilDir: 1, lungeMs: 0, wobbleMs: 0, jumpMs: 0, freezeBurstMs: 0, hitFlashWhiteMs: 0, dizzyMs: 0 }
   ];
 
   var ARENA_ALIASES = {
@@ -106,6 +107,10 @@
   var activeSplat = null;
   var particles = [];
   var popups = [];
+  var shockwaves = [];
+  var speedLines = [];
+  var projectileHistory = [];
+  var lastProjectileThrowable = 'tomato';
   var ambientParticles = [];
   var clouds = [];
   var stars = [];
@@ -113,6 +118,13 @@
   var shootingStarTimerMs = 2200;
   var mainConfetti = [];
   var localProjectileFallback = null;
+  var showcaseState = {
+    timerMs: 1100,
+    side: 0,
+    orb: null,
+    bounceMs: [0, 0],
+    sparkles: []
+  };
 
   var overlayConfetti = {
     canvas: null,
@@ -214,7 +226,7 @@
   }
 
   function spawnParticle(opts) {
-    if (particles.length > 260) {
+    if (particles.length > 320) {
       particles.shift();
     }
     particles.push({
@@ -224,14 +236,198 @@
       vy: opts.vy || 0,
       gravity: opts.gravity !== undefined ? opts.gravity : 420,
       size: opts.size || 7,
+      length: opts.length || 18,
       color: opts.color || '#FACC15',
       shape: opts.shape || 'circle',
       lifeMs: 0,
       maxLifeMs: opts.maxLifeMs || 520,
       rotation: opts.rotation || 0,
       vr: opts.vr || 0,
-      outline: opts.outline !== false
+      outline: opts.outline !== false,
+      bounceGround: Boolean(opts.bounceGround),
+      groundY: opts.groundY || 0
     });
+  }
+
+  function spawnShockwave(opts) {
+    if (shockwaves.length > 16) {
+      shockwaves.shift();
+    }
+    shockwaves.push({
+      type: opts.type || 'ring',
+      x: opts.x,
+      y: opts.y,
+      startR: opts.startR || 10,
+      endR: opts.endR || 140,
+      elapsedMs: 0,
+      durationMs: opts.durationMs || 320,
+      primaryColor: opts.primaryColor || '#FFFBEB',
+      secondaryColor: opts.secondaryColor || '#FACC15',
+      lineWidth: opts.lineWidth || 6,
+      dir: opts.dir || 1,
+      tilt: opts.tilt || 0
+    });
+  }
+
+  function spawnSpeedLines(x, y, dir, count, color, isDouble) {
+    var n = count || 6;
+    for (var i = 0; i < n; i++) {
+      if (speedLines.length > 48) {
+        speedLines.shift();
+      }
+      var spreadY = (Math.random() - 0.5) * (isDouble ? 74 : 52);
+      var angle = (Math.random() - 0.5) * 0.34;
+      var spd = lerp(340, 620, Math.random()) * (isDouble ? 1.2 : 1);
+      speedLines.push({
+        x: x + (Math.random() - 0.5) * 16,
+        y: y + spreadY,
+        vx: dir * Math.cos(angle) * spd,
+        vy: Math.sin(angle) * spd,
+        len: lerp(22, 46, Math.random()) * (isDouble ? 1.25 : 1),
+        width: lerp(2.5, 4.5, Math.random()),
+        color: color || '#FFFBEB',
+        lifeMs: 0,
+        maxLifeMs: lerp(180, 300, Math.random())
+      });
+    }
+  }
+
+  function getElementalPalette(throwId) {
+    if (throwId === 'snowball') {
+      return ['#22D3EE', '#BAE6FD', '#FFFBEB'];
+    }
+    if (throwId === 'fireball') {
+      return ['#FB923C', '#FACC15', '#EF4444'];
+    }
+    if (throwId === 'paper_plane') {
+      return ['#FFFBEB', '#E0F2FE', '#38BDF8'];
+    }
+    if (throwId === 'pie') {
+      return ['#FFFBEB', '#FEF3C7', '#FDE68A'];
+    }
+    if (throwId === 'lightning') {
+      return ['#22D3EE', '#FACC15', '#FFFBEB'];
+    }
+    return ['#EF4444', '#F43F5E', '#FDE047'];
+  }
+
+  function emitProjectileTrail(throwId, x, y, angle, isDouble) {
+    var backX = x - Math.cos(angle) * 10;
+    var backY = y - Math.sin(angle) * 10;
+    if (throwId === 'tomato') {
+      spawnParticle({
+        x: backX + (Math.random() - 0.5) * 10,
+        y: backY + (Math.random() - 0.5) * 10,
+        vx: -Math.cos(angle) * lerp(30, 80, Math.random()) + (Math.random() - 0.5) * 40,
+        vy: lerp(10, 60, Math.random()),
+        gravity: 340,
+        size: lerp(4, 7.5, Math.random()),
+        color: Math.random() < 0.55 ? '#EF4444' : '#F43F5E',
+        shape: 'circle',
+        maxLifeMs: lerp(240, 400, Math.random()),
+        outline: false
+      });
+      if (Math.random() < 0.45) {
+        spawnParticle({
+          x: backX,
+          y: backY,
+          vx: (Math.random() - 0.5) * 55,
+          vy: (Math.random() - 0.5) * 55,
+          gravity: 260,
+          size: 3.5,
+          color: '#FDE047',
+          shape: 'diamond',
+          maxLifeMs: 280,
+          outline: false
+        });
+      }
+    } else if (throwId === 'snowball') {
+      spawnParticle({
+        x: backX + (Math.random() - 0.5) * 14,
+        y: backY + (Math.random() - 0.5) * 14,
+        vx: (Math.random() - 0.5) * 45,
+        vy: lerp(-15, 35, Math.random()),
+        gravity: 40,
+        size: lerp(4.5, 8, Math.random()),
+        color: Math.random() < 0.6 ? '#22D3EE' : '#BAE6FD',
+        shape: Math.random() < 0.5 ? 'diamond' : 'star',
+        maxLifeMs: lerp(280, 460, Math.random()),
+        vr: (Math.random() - 0.5) * 8,
+        outline: false
+      });
+    } else if (throwId === 'fireball') {
+      spawnParticle({
+        x: backX + (Math.random() - 0.5) * 12,
+        y: backY + (Math.random() - 0.5) * 12,
+        vx: -Math.cos(angle) * lerp(40, 95, Math.random()) + (Math.random() - 0.5) * 35,
+        vy: -lerp(25, 85, Math.random()),
+        gravity: -90,
+        size: lerp(5, 9.5, Math.random()),
+        color: Math.random() < 0.5 ? '#FB923C' : (Math.random() < 0.5 ? '#FACC15' : '#EF4444'),
+        shape: 'circle',
+        maxLifeMs: lerp(220, 380, Math.random()),
+        outline: false
+      });
+    } else if (throwId === 'paper_plane') {
+      spawnParticle({
+        x: backX,
+        y: backY + (Math.random() - 0.5) * 8,
+        vx: -Math.cos(angle) * 60,
+        vy: -Math.sin(angle) * 60,
+        gravity: 0,
+        size: 3,
+        length: lerp(16, 26, Math.random()),
+        color: Math.random() < 0.7 ? '#FFFBEB' : '#E0F2FE',
+        shape: 'streak',
+        rotation: angle,
+        maxLifeMs: 240,
+        outline: false
+      });
+    } else if (throwId === 'pie') {
+      spawnParticle({
+        x: backX + (Math.random() - 0.5) * 14,
+        y: backY + (Math.random() - 0.5) * 14,
+        vx: (Math.random() - 0.5) * 40,
+        vy: (Math.random() - 0.5) * 35,
+        gravity: 70,
+        size: lerp(6, 10.5, Math.random()),
+        color: Math.random() < 0.7 ? '#FFFBEB' : '#FEF3C7',
+        shape: 'circle',
+        maxLifeMs: lerp(280, 440, Math.random()),
+        outline: false
+      });
+    } else if (throwId === 'lightning') {
+      spawnParticle({
+        x: backX + (Math.random() - 0.5) * 18,
+        y: backY + (Math.random() - 0.5) * 18,
+        vx: (Math.random() - 0.5) * 130,
+        vy: (Math.random() - 0.5) * 130,
+        gravity: 0,
+        size: lerp(4.5, 8.5, Math.random()),
+        color: Math.random() < 0.5 ? '#22D3EE' : '#FACC15',
+        shape: 'diamond',
+        rotation: Math.random() * Math.PI,
+        vr: (Math.random() - 0.5) * 16,
+        maxLifeMs: lerp(150, 260, Math.random()),
+        outline: false
+      });
+    }
+
+    if (isDouble) {
+      spawnParticle({
+        x: x + (Math.random() - 0.5) * 20,
+        y: y + (Math.random() - 0.5) * 20,
+        vx: -Math.cos(angle) * 70 + (Math.random() - 0.5) * 50,
+        vy: -Math.sin(angle) * 70 + (Math.random() - 0.5) * 50,
+        gravity: 0,
+        size: lerp(4.5, 7.5, Math.random()),
+        color: Math.random() < 0.5 ? '#FACC15' : '#FFFBEB',
+        shape: 'star',
+        vr: 8,
+        maxLifeMs: 240,
+        outline: false
+      });
+    }
   }
 
   function spawnPopup(text, x, y, color, scale) {
@@ -327,12 +523,16 @@
   }
 
   function resetEffects() {
+    hitStopMs = 0;
     shakeMs = 0;
     shakeIntensity = 0;
     activeSplat = null;
     localProjectileFallback = null;
     particles.length = 0;
     popups.length = 0;
+    shockwaves.length = 0;
+    speedLines.length = 0;
+    projectileHistory.length = 0;
     mainConfetti.length = 0;
     for (var i = 0; i < 2; i++) {
       fighterFx[i].recoilMs = 0;
@@ -340,6 +540,8 @@
       fighterFx[i].wobbleMs = 0;
       fighterFx[i].jumpMs = 0;
       fighterFx[i].freezeBurstMs = 0;
+      fighterFx[i].hitFlashWhiteMs = 0;
+      fighterFx[i].dizzyMs = 0;
     }
   }
 
@@ -486,74 +688,206 @@
     if (rawType === 'projectile_launched' || rawType === 'projectile_launch') {
       var proj = ev.projectile || ev;
       var atkIdx = typeof proj.attackerIdx === 'number' ? proj.attackerIdx : (typeof ev.playerIdx === 'number' ? ev.playerIdx : 0);
-      fighterFx[atkIdx].lungeMs = 360;
+      var throwId = proj.throwable || 'tomato';
+      var isDblLaunch = Boolean(proj.isDouble);
+      lastProjectileThrowable = throwId;
+      projectileHistory.length = 0;
+
+      fighterFx[atkIdx].lungeMs = 420;
       localProjectileFallback = {
         attackerIdx: atkIdx,
         targetIdx: 1 - atkIdx,
-        isDouble: Boolean(proj.isDouble),
-        throwable: proj.throwable || 'tomato',
+        isDouble: isDblLaunch,
+        throwable: throwId,
         progress: 0,
         elapsedMs: 0,
         durationMs: proj.durationMs || 440
       };
+
+      var atkAnchor = getFighterAnchor(atkIdx);
+      var dirSign = atkIdx === 0 ? 1 : -1;
+      var launchX = atkAnchor.x + dirSign * atkAnchor.size * 0.28;
+      var launchY = atkAnchor.y - atkAnchor.size * 0.52;
+
+      spawnShockwave({
+        type: 'launch',
+        x: launchX,
+        y: launchY,
+        startR: 12,
+        endR: isDblLaunch ? 68 : 48,
+        durationMs: 240,
+        primaryColor: isDblLaunch ? '#FACC15' : '#FFFBEB',
+        secondaryColor: '#22D3EE',
+        lineWidth: 4,
+        dir: dirSign
+      });
+      spawnSpeedLines(launchX, launchY, dirSign, isDblLaunch ? 9 : 6, isDblLaunch ? '#FACC15' : '#FFFBEB', isDblLaunch);
+
+      var launchColors = isDblLaunch ? ['#FACC15', '#FB923C', '#FFFBEB'] : getElementalPalette(throwId);
+      for (var ls = 0; ls < (isDblLaunch ? 14 : 9); ls++) {
+        var lAngle = (Math.random() - 0.5) * 1.1;
+        var lSpeed = lerp(140, 320, Math.random());
+        spawnParticle({
+          x: launchX,
+          y: launchY,
+          vx: dirSign * Math.cos(lAngle) * lSpeed,
+          vy: Math.sin(lAngle) * lSpeed - 30,
+          gravity: 220,
+          size: lerp(4, 8, Math.random()),
+          color: launchColors[ls % launchColors.length],
+          shape: ls % 2 === 0 ? 'star' : 'circle',
+          maxLifeMs: lerp(220, 380, Math.random()),
+          vr: (Math.random() - 0.5) * 10
+        });
+      }
       return;
     }
 
     if (rawType === 'impact_hit') {
       localProjectileFallback = null;
+      projectileHistory.length = 0;
       var targetIdx = typeof ev.targetIdx === 'number' ? ev.targetIdx : 1;
       var anchor = getFighterAnchor(targetIdx);
       var hitY = anchor.y - anchor.size * 0.48;
       var isDouble = Boolean(ev.isDouble || (ev.damage && ev.damage >= 2));
       var dmg = typeof ev.damage === 'number' ? ev.damage : (isDouble ? 2 : 1);
+      var hitThrowId = ev.throwable || lastProjectileThrowable || 'tomato';
+      var hitDir = targetIdx === 0 ? -1 : 1;
+
+      hitStopMs = 65;
 
       activeSplat = {
         x: anchor.x,
         y: hitY,
         elapsedMs: 0,
         durationMs: 420,
-        scaleMul: isDouble ? 1.32 : 1.0
+        scaleMul: isDouble ? 1.38 : 1.05
       };
 
-      shakeMs = 260;
-      shakeDurationMs = 260;
-      shakeIntensity = isDouble ? 15 : 8.5;
+      spawnShockwave({
+        type: 'ring',
+        x: anchor.x,
+        y: hitY,
+        startR: 10,
+        endR: isDouble ? 165 : 140,
+        durationMs: isDouble ? 360 : 300,
+        primaryColor: '#FFFBEB',
+        secondaryColor: '#FACC15',
+        lineWidth: isDouble ? 8 : 6
+      });
 
-      fighterFx[targetIdx].recoilMs = 380;
-      fighterFx[targetIdx].recoilDir = targetIdx === 0 ? -1 : 1;
+      shakeMs = isDouble ? 480 : 320;
+      shakeDurationMs = shakeMs;
+      shakeIntensity = isDouble ? 18 : 11;
 
-      spawnBurst(
+      fighterFx[targetIdx].recoilMs = 420;
+      fighterFx[targetIdx].recoilDir = hitDir;
+      fighterFx[targetIdx].hitFlashWhiteMs = 120;
+      fighterFx[targetIdx].dizzyMs = 760;
+
+      // 18-26 directional elemental splat particles
+      var elemPalette = getElementalPalette(hitThrowId);
+      var splatCount = isDouble ? 26 : 20;
+      for (var sp = 0; sp < splatCount; sp++) {
+        var spAngle = (Math.random() - 0.5) * 1.9;
+        var spSpeed = lerp(130, isDouble ? 410 : 320, Math.random());
+        spawnParticle({
+          x: anchor.x,
+          y: hitY,
+          vx: hitDir * Math.cos(spAngle) * spSpeed + (Math.random() - 0.5) * 70,
+          vy: Math.sin(spAngle) * spSpeed - lerp(40, 140, Math.random()),
+          gravity: 460,
+          size: lerp(5.5, 11.5, Math.random()),
+          color: elemPalette[sp % elemPalette.length],
+          shape: hitThrowId === 'snowball' || hitThrowId === 'lightning' ? 'diamond' : (sp % 4 === 0 ? 'star' : 'circle'),
+          maxLifeMs: lerp(380, 680, Math.random()),
+          rotation: Math.random() * Math.PI * 2,
+          vr: (Math.random() - 0.5) * 12
+        });
+      }
+
+      // 3-5 flying shattered heart shards spinning outward with gravity
+      var shardCount = isDouble ? 5 : 4;
+      for (var hs = 0; hs < shardCount; hs++) {
+        var hsAngle = lerp(-Math.PI * 0.85, -Math.PI * 0.15, hs / Math.max(1, shardCount - 1)) + (Math.random() - 0.5) * 0.25;
+        var hsSpeed = lerp(160, 290, Math.random());
+        spawnParticle({
+          x: anchor.x + (Math.random() - 0.5) * 18,
+          y: hitY - anchor.size * 0.18,
+          vx: Math.cos(hsAngle) * hsSpeed + hitDir * 55,
+          vy: Math.sin(hsAngle) * hsSpeed - 40,
+          gravity: 560,
+          size: lerp(9, 13, Math.random()),
+          color: hs % 2 === 0 ? '#F43F5E' : '#FB7185',
+          shape: 'heart_shard',
+          maxLifeMs: lerp(620, 860, Math.random()),
+          rotation: Math.random() * Math.PI * 2,
+          vr: (Math.random() < 0.5 ? -1 : 1) * lerp(8, 15, Math.random())
+        });
+      }
+
+      var comicWord = isDouble ? 'SUPER STRIKE! x2' : (Math.random() < 0.5 ? 'POW!' : 'SMASH!');
+      spawnPopup(
+        comicWord,
         anchor.x,
-        hitY,
-        isDouble ? ['#FACC15', '#FB923C', '#F43F5E', '#FFFBEB'] : ['#F43F5E', '#FB923C', '#FACC15'],
-        isDouble ? 24 : 16,
-        110,
-        isDouble ? 340 : 250,
-        'circle'
+        anchor.y - anchor.size * 1.12,
+        isDouble ? '#FACC15' : '#FFFBEB',
+        isDouble ? 1.28 : 1.16
       );
-
       spawnPopup(
         dmg >= 2 ? '-2 ♥!' : '-1 ♥',
         anchor.x,
-        anchor.y - anchor.size * 0.92,
+        anchor.y - anchor.size * 0.86,
         dmg >= 2 ? '#FACC15' : '#F43F5E',
-        dmg >= 2 ? 1.24 : 1.04
+        dmg >= 2 ? 1.2 : 1.04
       );
       return;
     }
 
     if (rawType === 'impact_blocked') {
       localProjectileFallback = null;
+      projectileHistory.length = 0;
       var bIdx = typeof ev.targetIdx === 'number' ? ev.targetIdx : 1;
       var bAnchor = getFighterAnchor(bIdx);
       var bY = bAnchor.y - bAnchor.size * 0.48;
 
-      shakeMs = 150;
-      shakeDurationMs = 150;
-      shakeIntensity = 5;
+      shakeMs = 170;
+      shakeDurationMs = 170;
+      shakeIntensity = 6;
 
-      spawnBurst(bAnchor.x, bY, ['#22D3EE', '#3B82F6', '#FFFBEB'], 20, 120, 300, 'diamond');
-      spawnPopup('BLOCKED!', bAnchor.x, bAnchor.y - bAnchor.size * 0.95, '#22D3EE', 1.12);
+      spawnShockwave({
+        type: 'hex',
+        x: bAnchor.x,
+        y: bY,
+        startR: 18,
+        endR: 132,
+        durationMs: 340,
+        primaryColor: '#22D3EE',
+        secondaryColor: '#FFFBEB',
+        lineWidth: 5
+      });
+
+      var bGroundY = bAnchor.y;
+      for (var bs = 0; bs < 16; bs++) {
+        var bAngle = (Math.PI * 2 * bs) / 16 + (Math.random() - 0.5) * 0.25;
+        var bSpeed = lerp(150, 320, Math.random());
+        spawnParticle({
+          x: bAnchor.x,
+          y: bY,
+          vx: Math.cos(bAngle) * bSpeed,
+          vy: Math.sin(bAngle) * bSpeed - 50,
+          gravity: 520,
+          size: lerp(5.5, 9.5, Math.random()),
+          color: bs % 3 === 0 ? '#FFFBEB' : (bs % 2 === 0 ? '#22D3EE' : '#38BDF8'),
+          shape: bs % 2 === 0 ? 'diamond' : 'star',
+          maxLifeMs: lerp(440, 680, Math.random()),
+          rotation: Math.random() * Math.PI * 2,
+          vr: (Math.random() - 0.5) * 12,
+          bounceGround: true,
+          groundY: bGroundY
+        });
+      }
+      spawnPopup('BLOCKED!', bAnchor.x, bAnchor.y - bAnchor.size * 0.96, '#22D3EE', 1.16);
       return;
     }
 
@@ -755,8 +1089,108 @@
     }
   }
 
+  function updateShowcase(dtMs) {
+    var dtSec = dtMs / 1000;
+    for (var b = 0; b < 2; b++) {
+      if (showcaseState.bounceMs[b] > 0) {
+        showcaseState.bounceMs[b] = Math.max(0, showcaseState.bounceMs[b] - dtMs);
+      }
+    }
+
+    showcaseState.timerMs += dtMs;
+    if (!showcaseState.orb && showcaseState.timerMs >= 3200) {
+      showcaseState.timerMs = 0;
+      var fromSide = showcaseState.side;
+      showcaseState.side = 1 - fromSide;
+      showcaseState.bounceMs[fromSide] = 360;
+      showcaseState.orb = {
+        from: fromSide,
+        to: 1 - fromSide,
+        elapsedMs: 0,
+        durationMs: 1150,
+        trail: []
+      };
+    }
+
+    if (showcaseState.orb) {
+      var o = showcaseState.orb;
+      o.elapsedMs += dtMs;
+      var t = clamp(o.elapsedMs / o.durationMs, 0, 1);
+      var groundY = viewHeight * 0.74;
+      var isMobile = viewWidth < 768;
+      var size = isMobile
+        ? clamp(Math.min(viewWidth * 0.21, viewHeight * 0.22), 70, 120)
+        : clamp(Math.min(viewWidth * 0.16, viewHeight * 0.26), 88, 178);
+      var leftX = isMobile ? viewWidth * 0.16 : viewWidth * 0.14;
+      var rightX = isMobile ? viewWidth * 0.84 : viewWidth * 0.86;
+      var sx = o.from === 0 ? leftX + size * 0.25 : rightX - size * 0.25;
+      var ex = o.to === 0 ? leftX + size * 0.25 : rightX - size * 0.25;
+      var sy = groundY - size * 0.56;
+      var arcH = clamp(viewHeight * 0.28, 80, 190);
+      var ox = lerp(sx, ex, t);
+      var oy = sy - 4 * arcH * t * (1 - t);
+
+      o.trail.push({ x: ox, y: oy });
+      if (o.trail.length > 8) {
+        o.trail.shift();
+      }
+
+      if (Math.random() < dtSec * 36) {
+        if (showcaseState.sparkles.length > 48) {
+          showcaseState.sparkles.shift();
+        }
+        showcaseState.sparkles.push({
+          x: ox + (Math.random() - 0.5) * 14,
+          y: oy + (Math.random() - 0.5) * 14,
+          vx: (Math.random() - 0.5) * 40,
+          vy: (Math.random() - 0.5) * 40 - 15,
+          size: lerp(4, 8, Math.random()),
+          color: Math.random() < 0.5 ? '#FACC15' : (Math.random() < 0.5 ? '#22D3EE' : '#FFFBEB'),
+          lifeMs: 0,
+          maxLifeMs: lerp(280, 480, Math.random())
+        });
+      }
+
+      if (t >= 1) {
+        showcaseState.bounceMs[o.to] = 340;
+        for (var k = 0; k < 10; k++) {
+          var ang = (Math.PI * 2 * k) / 10;
+          var spd = lerp(60, 140, Math.random());
+          showcaseState.sparkles.push({
+            x: ex,
+            y: sy,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - 20,
+            size: lerp(5, 8.5, Math.random()),
+            color: k % 2 === 0 ? '#FACC15' : '#22D3EE',
+            lifeMs: 0,
+            maxLifeMs: 420
+          });
+        }
+        showcaseState.orb = null;
+      }
+    }
+
+    for (var s = showcaseState.sparkles.length - 1; s >= 0; s--) {
+      var sp = showcaseState.sparkles[s];
+      sp.lifeMs += dtMs;
+      if (sp.lifeMs >= sp.maxLifeMs) {
+        showcaseState.sparkles.splice(s, 1);
+        continue;
+      }
+      sp.x += sp.vx * dtSec;
+      sp.y += sp.vy * dtSec;
+    }
+  }
+
   function updateFx(dtMs, matchState) {
     var dtSec = dtMs / 1000;
+
+    if (hitStopMs > 0) {
+      hitStopMs = Math.max(0, hitStopMs - dtMs);
+      return;
+    }
+
     animTimeMs += dtMs;
 
     if (shakeMs > 0) {
@@ -770,6 +1204,12 @@
       if (fx.wobbleMs > 0) fx.wobbleMs = Math.max(0, fx.wobbleMs - dtMs);
       if (fx.jumpMs > 0) fx.jumpMs = Math.max(0, fx.jumpMs - dtMs);
       if (fx.freezeBurstMs > 0) fx.freezeBurstMs = Math.max(0, fx.freezeBurstMs - dtMs);
+      if (fx.hitFlashWhiteMs > 0) fx.hitFlashWhiteMs = Math.max(0, fx.hitFlashWhiteMs - dtMs);
+      if (fx.dizzyMs > 0) fx.dizzyMs = Math.max(0, fx.dizzyMs - dtMs);
+    }
+
+    if (!isMatchPhaseActive(matchState)) {
+      updateShowcase(dtMs);
     }
 
     // Continuous ambient snowflake particles for frozen players
@@ -822,6 +1262,24 @@
       }
     }
 
+    for (var sw = shockwaves.length - 1; sw >= 0; sw--) {
+      shockwaves[sw].elapsedMs += dtMs;
+      if (shockwaves[sw].elapsedMs >= shockwaves[sw].durationMs) {
+        shockwaves.splice(sw, 1);
+      }
+    }
+
+    for (var sl = speedLines.length - 1; sl >= 0; sl--) {
+      var line = speedLines[sl];
+      line.lifeMs += dtMs;
+      if (line.lifeMs >= line.maxLifeMs) {
+        speedLines.splice(sl, 1);
+        continue;
+      }
+      line.x += line.vx * dtSec;
+      line.y += line.vy * dtSec;
+    }
+
     for (var j = particles.length - 1; j >= 0; j--) {
       var pt = particles[j];
       pt.lifeMs += dtMs;
@@ -832,6 +1290,11 @@
       pt.vy += pt.gravity * dtSec;
       pt.x += pt.vx * dtSec;
       pt.y += pt.vy * dtSec;
+      if (pt.bounceGround && pt.groundY > 0 && pt.y > pt.groundY && pt.vy > 0) {
+        pt.y = pt.groundY;
+        pt.vy = -pt.vy * 0.52;
+        pt.vx *= 0.82;
+      }
       pt.rotation += pt.vr * dtSec;
     }
 
@@ -1140,26 +1603,37 @@
     var scaleY = 1 + bobSin * 0.025;
     var rot = 0;
 
-    // Throw lunge (from engine throwAnimMs or local lungeMs)
+    // Throw wind-up & lunge (from engine throwAnimMs or local lungeMs)
     var throwMs = Math.max(player && player.throwAnimMs ? player.throwAnimMs : 0, fx.lungeMs);
     if (throwMs > 0) {
       var lt = 1 - clamp(throwMs / 420, 0, 1);
-      var lungeCurve = Math.sin(lt * Math.PI);
-      offsetX += dir * lungeCurve * (anchor.size * 0.16);
-      rot += dir * lungeCurve * 0.14;
-      scaleX += lungeCurve * 0.08;
-      scaleY -= lungeCurve * 0.06;
+      if (lt < 0.25) {
+        var wt = lt / 0.25;
+        offsetX -= dir * wt * (anchor.size * 0.11);
+        rot -= dir * wt * 0.16;
+        scaleX = lerp(1.0, 0.86, wt);
+        scaleY = lerp(1.0, 1.14, wt);
+      } else {
+        var st = (lt - 0.25) / 0.75;
+        var lungeCurve = Math.sin(st * Math.PI);
+        var snapBack = 1 - Math.min(1, st * 1.35);
+        offsetX += dir * lungeCurve * (anchor.size * 0.22);
+        rot += dir * lungeCurve * 0.18;
+        scaleX = lerp(1.0, 1.18, snapBack);
+        scaleY = lerp(1.0, 0.86, snapBack);
+      }
     }
 
-    // Hit recoil
+    // Hit knockback recoil (pushed back 22px, tilted -14deg)
     var hitMs = Math.max(player && player.hitFlashMs ? player.hitFlashMs : 0, fx.recoilMs);
     if (hitMs > 0) {
-      var ht = clamp(hitMs / 520, 0, 1);
-      offsetX += -dir * ht * (anchor.size * 0.15);
-      offsetY -= Math.sin(ht * Math.PI) * 12;
-      rot += -dir * ht * 0.22;
-      scaleX -= ht * 0.06;
-      scaleY += ht * 0.07;
+      var ht = clamp(hitMs / 420, 0, 1);
+      var maxTiltRad = (14 * Math.PI) / 180;
+      offsetX += -dir * ht * 22;
+      offsetY -= Math.sin(ht * Math.PI) * 14;
+      rot += -dir * ht * maxTiltRad;
+      scaleX -= ht * 0.08;
+      scaleY += ht * 0.09;
     }
 
     // Wrong answer wobble
@@ -1247,8 +1721,16 @@
       ctx.stroke();
     }
 
-    // Hit flash tint overlay
-    if (player && player.hitFlashMs > 0) {
+    // Crisp white hit-flash overlay for 120ms on impact, then subtle red pulse
+    if (fx.hitFlashWhiteMs > 0) {
+      ctx.save();
+      ctx.globalAlpha = clamp(fx.hitFlashWhiteMs / 120, 0.35, 0.92);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(0, -anchor.size * 0.48, anchor.size * 0.46, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    } else if (player && player.hitFlashMs > 0) {
       var flashPulse = Math.sin((player.hitFlashMs / 520) * Math.PI * 4) > 0;
       if (flashPulse) {
         ctx.fillStyle = 'rgba(244, 63, 94, 0.36)';
@@ -1309,8 +1791,8 @@
       ctx.restore();
     }
 
-    // Lockout dizzy stars
-    if (player && player.lockoutMs > 0) {
+    // Lockout or hit-recoil orbiting dizzy stars
+    if ((player && player.lockoutMs > 0) || fx.dizzyMs > 0) {
       drawLockoutStars(anchor.x + offsetX, anchor.y - anchor.size * 0.96 + offsetY, anchor.size);
     }
   }
@@ -1388,63 +1870,11 @@
     return { x: x, y: y, startX: startX, endX: endX };
   }
 
-  function drawProjectile(proj) {
-    var progress = clamp(typeof proj.progress === 'number' ? proj.progress : 0, 0, 1);
-    var pt = getProjectilePoint(proj, progress);
-    var prevPt = getProjectilePoint(proj, Math.max(0, progress - 0.03));
-
-    var baseSize = clamp(Math.min(viewWidth, viewHeight) * 0.1, 44, 72);
-    var size = proj.isDouble ? baseSize * 1.5 : baseSize;
-
-    // Speed trail
-    for (var s = 5; s >= 1; s--) {
-      var trailT = Math.max(0, progress - s * 0.038);
-      var tp = getProjectilePoint(proj, trailT);
-      var alpha = (6 - s) * 0.09;
-      ctx.save();
-      ctx.fillStyle = proj.isDouble
-        ? 'rgba(250, 204, 21, ' + (alpha * 1.3) + ')'
-        : (proj.attackerIdx === 0 ? 'rgba(34, 211, 238, ' + alpha + ')' : 'rgba(251, 146, 60, ' + alpha + ')');
-      ctx.beginPath();
-      ctx.arc(tp.x, tp.y, size * (0.34 - s * 0.04), 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    // Golden 2x glow halo
-    if (proj.isDouble) {
-      ctx.save();
-      var glow = ctx.createRadialGradient(pt.x, pt.y, size * 0.12, pt.x, pt.y, size * 0.78);
-      glow.addColorStop(0, 'rgba(250, 204, 21, 0.72)');
-      glow.addColorStop(0.55, 'rgba(251, 146, 60, 0.35)');
-      glow.addColorStop(1, 'rgba(251, 146, 60, 0)');
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(pt.x, pt.y, size * 0.78, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    // Tangent rotation
-    var angle = Math.atan2(pt.y - prevPt.y, pt.x - prevPt.x);
-    var throwId = proj.throwable || 'tomato';
-    var img = getLoadedImage('proj', throwId);
-    var spin = (throwId === 'tomato' || throwId === 'pie' || throwId === 'snowball')
-      ? progress * Math.PI * 3.5 * (proj.attackerIdx === 0 ? 1 : -1)
-      : angle;
-
-    ctx.save();
-    ctx.translate(pt.x, pt.y);
-    if (throwId === 'paper_plane' || throwId === 'fireball' || throwId === 'lightning') {
-      ctx.rotate(angle);
-    } else {
-      ctx.rotate(spin);
-    }
-
+  function drawProjectileSprite(img, size, isDouble) {
     if (img) {
       ctx.drawImage(img, -size * 0.5, -size * 0.5, size, size);
     } else {
-      ctx.fillStyle = proj.isDouble ? '#FACC15' : '#F43F5E';
+      ctx.fillStyle = isDouble ? '#FACC15' : '#F43F5E';
       ctx.strokeStyle = INK;
       ctx.lineWidth = 3;
       ctx.beginPath();
@@ -1452,6 +1882,94 @@
       ctx.fill();
       ctx.stroke();
     }
+  }
+
+  function drawProjectile(proj, shouldEmit) {
+    var progress = clamp(typeof proj.progress === 'number' ? proj.progress : 0, 0, 1);
+    var pt = getProjectilePoint(proj, progress);
+    var prevPt = getProjectilePoint(proj, Math.max(0, progress - 0.03));
+
+    var baseSize = clamp(Math.min(viewWidth, viewHeight) * 0.1, 44, 72);
+    var size = proj.isDouble ? baseSize * 1.5 : baseSize;
+
+    // Tangent rotation
+    var angle = Math.atan2(pt.y - prevPt.y, pt.x - prevPt.x);
+    var throwId = proj.throwable || 'tomato';
+    lastProjectileThrowable = throwId;
+    var img = getLoadedImage('proj', throwId);
+    var spin = (throwId === 'tomato' || throwId === 'pie' || throwId === 'snowball')
+      ? progress * Math.PI * 3.5 * (proj.attackerIdx === 0 ? 1 : -1)
+      : angle;
+    var drawRot = (throwId === 'paper_plane' || throwId === 'fireball' || throwId === 'lightning') ? angle : spin;
+
+    // Store last 6 positions for motion-blur afterimages
+    if (shouldEmit) {
+      var lastH = projectileHistory.length > 0 ? projectileHistory[projectileHistory.length - 1] : null;
+      if (!lastH || Math.hypot(pt.x - lastH.x, pt.y - lastH.y) > 1.5) {
+        projectileHistory.push({
+          x: pt.x,
+          y: pt.y,
+          rot: drawRot,
+          size: size,
+          isDouble: Boolean(proj.isDouble)
+        });
+        if (projectileHistory.length > 6) {
+          projectileHistory.shift();
+        }
+      }
+      emitProjectileTrail(throwId, pt.x, pt.y, angle, Boolean(proj.isDouble));
+    }
+
+    // Motion-blur afterimages from stored history
+    for (var h = 0; h < projectileHistory.length; h++) {
+      var hist = projectileHistory[h];
+      var frac = (h + 1) / (projectileHistory.length + 1);
+      ctx.save();
+      ctx.globalAlpha = frac * (proj.isDouble ? 0.36 : 0.28);
+      ctx.translate(hist.x, hist.y);
+      ctx.rotate(hist.rot);
+      var ghostScale = lerp(0.68, 0.94, frac);
+      ctx.scale(ghostScale, ghostScale);
+      drawProjectileSprite(img, hist.size, hist.isDouble);
+      ctx.restore();
+    }
+
+    // Golden 2x blazing aura + speed-lines around projectile
+    if (proj.isDouble) {
+      ctx.save();
+      var pulse = 1 + Math.sin(animTimeMs * 0.025) * 0.08;
+      var glow = ctx.createRadialGradient(pt.x, pt.y, size * 0.12, pt.x, pt.y, size * 0.92 * pulse);
+      glow.addColorStop(0, 'rgba(255, 251, 235, 0.85)');
+      glow.addColorStop(0.35, 'rgba(250, 204, 21, 0.72)');
+      glow.addColorStop(0.7, 'rgba(251, 146, 60, 0.32)');
+      glow.addColorStop(1, 'rgba(251, 146, 60, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, size * 0.92 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Speed-lines trailing around Double Throw projectile
+      ctx.translate(pt.x, pt.y);
+      ctx.rotate(angle);
+      ctx.strokeStyle = 'rgba(255, 251, 235, 0.85)';
+      ctx.lineCap = 'round';
+      for (var sl = 0; sl < 5; sl++) {
+        var offsetY = (sl - 2) * (size * 0.22);
+        var lineLen = size * (0.55 + ((sl * 37) % 10) * 0.04);
+        var jitterX = -size * 0.2 - ((animTimeMs * 0.12 + sl * 19) % 22);
+        ctx.lineWidth = sl === 2 ? 3.5 : 2.2;
+        ctx.beginPath();
+        ctx.moveTo(jitterX, offsetY);
+        ctx.lineTo(jitterX - lineLen, offsetY);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.translate(pt.x, pt.y);
+    ctx.rotate(drawRot);
+    drawProjectileSprite(img, size, proj.isDouble);
     ctx.restore();
   }
 
@@ -1483,6 +2001,85 @@
       ctx.stroke();
     }
     ctx.restore();
+  }
+
+  function drawHexagonPath(cx, cy, r) {
+    ctx.beginPath();
+    for (var i = 0; i < 6; i++) {
+      var a = (Math.PI / 3) * i - Math.PI / 6;
+      var hx = cx + Math.cos(a) * r;
+      var hy = cy + Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(hx, hy);
+      else ctx.lineTo(hx, hy);
+    }
+    ctx.closePath();
+  }
+
+  function drawShockwaves() {
+    for (var i = 0; i < shockwaves.length; i++) {
+      var sw = shockwaves[i];
+      var t = clamp(sw.elapsedMs / sw.durationMs, 0, 1);
+      var easeT = 1 - Math.pow(1 - t, 3);
+      var r = lerp(sw.startR, sw.endR, easeT);
+      var alpha = clamp(1 - t, 0, 1);
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      if (sw.type === 'hex') {
+        ctx.strokeStyle = sw.primaryColor;
+        ctx.lineWidth = sw.lineWidth * (1 - t * 0.55);
+        drawHexagonPath(sw.x, sw.y, r);
+        ctx.stroke();
+
+        ctx.globalAlpha = alpha * 0.65;
+        ctx.strokeStyle = sw.secondaryColor;
+        ctx.lineWidth = 2.5;
+        drawHexagonPath(sw.x, sw.y, r * 0.76);
+        ctx.stroke();
+      } else if (sw.type === 'launch') {
+        ctx.translate(sw.x, sw.y);
+        ctx.scale(0.48, 1);
+        ctx.strokeStyle = sw.primaryColor;
+        ctx.lineWidth = sw.lineWidth * (1 - t * 0.6);
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        // Comic double shockwave ring
+        ctx.strokeStyle = sw.secondaryColor;
+        ctx.lineWidth = sw.lineWidth * (1 - t * 0.45) + 3;
+        ctx.beginPath();
+        ctx.arc(sw.x, sw.y, r, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = sw.primaryColor;
+        ctx.lineWidth = Math.max(2, sw.lineWidth * (1 - t * 0.55));
+        ctx.beginPath();
+        ctx.arc(sw.x, sw.y, r * 0.88, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawSpeedLines() {
+    for (var i = 0; i < speedLines.length; i++) {
+      var l = speedLines[i];
+      var alpha = clamp(1 - l.lifeMs / l.maxLifeMs, 0, 1);
+      var ang = Math.atan2(l.vy, l.vx);
+      ctx.save();
+      ctx.globalAlpha = alpha * 0.9;
+      ctx.translate(l.x, l.y);
+      ctx.rotate(ang);
+      ctx.strokeStyle = l.color;
+      ctx.lineWidth = l.width * alpha;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(-l.len, 0);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   function drawParticles() {
@@ -1518,6 +2115,26 @@
           ctx.strokeRect(-arm, -p.size, arm * 2, p.size * 2);
           ctx.strokeRect(-p.size, -arm, p.size * 2, arm * 2);
         }
+      } else if (p.shape === 'streak') {
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = p.size;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-p.length * 0.5, 0);
+        ctx.lineTo(p.length * 0.5, 0);
+        ctx.stroke();
+      } else if (p.shape === 'heart_shard') {
+        var s = p.size;
+        ctx.beginPath();
+        ctx.moveTo(0, s * 0.7);
+        ctx.lineTo(-s * 0.72, -s * 0.12);
+        ctx.quadraticCurveTo(-s * 0.65, -s * 0.75, -s * 0.1, -s * 0.45);
+        ctx.lineTo(s * 0.25, -s * 0.1);
+        ctx.lineTo(s * 0.55, -s * 0.45);
+        ctx.lineTo(s * 0.35, s * 0.28);
+        ctx.closePath();
+        ctx.fill();
+        if (p.outline) ctx.stroke();
       } else {
         ctx.beginPath();
         ctx.arc(0, 0, p.size * 0.65, 0, Math.PI * 2);
@@ -1581,6 +2198,131 @@
     return ph === 'COUNTDOWN' || ph === 'PLAYING' || ph === 'PAUSED' || ph === 'SET_END' || ph === 'MATCH_END';
   }
 
+  function getShowcaseSkin(idx, matchState) {
+    if (matchState && Array.isArray(matchState.players) && matchState.players[idx] && matchState.players[idx].skin) {
+      return matchState.players[idx].skin;
+    }
+    if (idx === 0) {
+      if (matchState && matchState.p1Skin) return matchState.p1Skin;
+      if (root.WSD && root.WSD.Storage && typeof root.WSD.Storage.getEquipped === 'function') {
+        var eq = root.WSD.Storage.getEquipped();
+        if (eq && eq.character) return eq.character;
+      }
+      return 'robo_wiz';
+    }
+    if (matchState && matchState.p2Skin) return matchState.p2Skin;
+    return 'dino_champ';
+  }
+
+  function drawHomepageShowcase(matchState) {
+    var isMobile = viewWidth < 768;
+    var groundY = viewHeight * 0.74;
+    var size = isMobile
+      ? clamp(Math.min(viewWidth * 0.21, viewHeight * 0.22), 70, 120)
+      : clamp(Math.min(viewWidth * 0.16, viewHeight * 0.26), 88, 178);
+    var anchors = [
+      isMobile ? viewWidth * 0.16 : viewWidth * 0.14,
+      isMobile ? viewWidth * 0.84 : viewWidth * 0.86
+    ];
+
+    for (var i = 0; i < 2; i++) {
+      var x = anchors[i];
+      var dir = i === 0 ? 1 : -1;
+      var bobPhase = animTimeMs * 0.0036 + i * 1.5;
+      var bobSin = Math.sin(bobPhase);
+      var offsetY = bobSin * 4;
+      var scaleX = 1 - bobSin * 0.025;
+      var scaleY = 1 + bobSin * 0.03;
+      var rot = 0;
+
+      if (showcaseState.bounceMs[i] > 0) {
+        var bt = 1 - clamp(showcaseState.bounceMs[i] / 360, 0, 1);
+        var bWave = Math.sin(bt * Math.PI);
+        offsetY -= bWave * 18;
+        scaleX = 1 + bWave * 0.12;
+        scaleY = 1 - bWave * 0.09;
+        rot += dir * bWave * 0.1;
+      }
+
+      // Ground shadow
+      var shadowScale = clamp(1 - Math.abs(offsetY) / 80, 0.72, 1.05);
+      ctx.save();
+      ctx.fillStyle = 'rgba(30, 27, 75, 0.24)';
+      ctx.beginPath();
+      ctx.ellipse(x, groundY + 4, size * 0.34 * shadowScale, size * 0.08 * shadowScale, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      var skinId = getShowcaseSkin(i, matchState);
+      var charImg = getLoadedImage('char', skinId);
+      ctx.save();
+      ctx.translate(x, groundY + offsetY);
+      ctx.rotate(rot);
+      ctx.scale(dir * scaleX, scaleY);
+      if (charImg) {
+        ctx.drawImage(charImg, -size * 0.5, -size, size, size);
+      } else {
+        ctx.fillStyle = i === 0 ? '#3B82F6' : '#22C55E';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, -size * 0.48, size * 0.32, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Showcase sparkle trail particles
+    for (var s = 0; s < showcaseState.sparkles.length; s++) {
+      var sp = showcaseState.sparkles[s];
+      var sAlpha = clamp(1 - sp.lifeMs / sp.maxLifeMs, 0, 1);
+      ctx.save();
+      ctx.globalAlpha = sAlpha * 0.9;
+      ctx.fillStyle = sp.color;
+      drawStarShape(sp.x, sp.y, sp.size, sp.size * 0.42, 4);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Playful glowing star/sparkle orb tossed in an arc
+    if (showcaseState.orb && showcaseState.orb.trail.length > 0) {
+      var trail = showcaseState.orb.trail;
+      for (var t = 0; t < trail.length; t++) {
+        var tp = trail[t];
+        var tFrac = (t + 1) / trail.length;
+        ctx.save();
+        ctx.globalAlpha = tFrac * 0.42;
+        ctx.fillStyle = t % 2 === 0 ? '#FACC15' : '#22D3EE';
+        ctx.beginPath();
+        ctx.arc(tp.x, tp.y, lerp(4, 11, tFrac), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      var head = trail[trail.length - 1];
+      ctx.save();
+      var orbGrad = ctx.createRadialGradient(head.x, head.y, 2, head.x, head.y, 26);
+      orbGrad.addColorStop(0, 'rgba(255, 251, 235, 0.95)');
+      orbGrad.addColorStop(0.45, 'rgba(250, 204, 21, 0.72)');
+      orbGrad.addColorStop(1, 'rgba(34, 211, 238, 0)');
+      ctx.fillStyle = orbGrad;
+      ctx.beginPath();
+      ctx.arc(head.x, head.y, 26, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.translate(head.x, head.y);
+      ctx.rotate(animTimeMs * 0.008);
+      drawStarShape(0, 0, 14, 6, 5);
+      ctx.fillStyle = '#FACC15';
+      ctx.fill();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   function render(dtMs, matchState) {
     if (!canvas || !ctx) {
       return;
@@ -1613,6 +2355,7 @@
     drawArenaBackdrop(activeArenaId);
 
     if (!inMatch) {
+      drawHomepageShowcase(matchState);
       var hasModal = Boolean(matchState && matchState.modalOpen);
       if (!hasModal && typeof document !== 'undefined' && document.querySelector) {
         hasModal = Boolean(document.querySelector('.modal:not([hidden])'));
@@ -1634,9 +2377,14 @@
 
     var proj = (matchState && matchState.projectile) ? matchState.projectile : localProjectileFallback;
     if (proj) {
-      drawProjectile(proj);
+      var shouldEmitProj = hitStopMs <= 0 && (!matchState || matchState.phase !== 'PAUSED');
+      drawProjectile(proj, shouldEmitProj);
+    } else if (projectileHistory.length > 0) {
+      projectileHistory.length = 0;
     }
 
+    drawShockwaves();
+    drawSpeedLines();
     drawSplatBoom();
     drawParticles();
     drawPopups();

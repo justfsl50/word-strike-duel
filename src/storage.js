@@ -33,7 +33,7 @@
     arenas: [
       { id: 'playground', name: 'Sunny Playground', price: 0, starter: true },
       { id: 'volcano', name: 'Volcano Dojo', price: 180, starter: false },
-      { id: 'space', name: 'Space Deck', price: 260, starter: false },
+      { id: 'space', name: 'Space Deck', price: 0, starter: true },
       { id: 'candy', name: 'Candy Castle', price: 350, starter: false }
     ],
     titles: [
@@ -113,7 +113,7 @@
         characters: ['robo_wiz', 'knight_bot'],
         throwables: ['tomato'],
         heartStyles: ['ruby'],
-        arenas: ['playground'],
+        arenas: ['playground', 'space'],
         titles: ['word_rookie']
       },
       equipped: {

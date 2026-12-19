@@ -693,6 +693,11 @@
   background: #DCFCE7;
 }
 
+.length-pill {
+  background: #DBEAFE;
+  color: var(--ink);
+}
+
 .tier-pill.tier-2 {
   background: #FDE68A;
 }
@@ -804,6 +809,15 @@
 .word-tile.is-revealed-blank {
   background: #DCFCE7;
   color: var(--mint-dark);
+}
+
+.letter-box.is-locked-correct,
+.word-tile.is-locked-correct {
+  background: #22C55E;
+  color: #FFFFFF;
+  border-color: #15803D;
+  border-style: solid;
+  text-shadow: 0 1px 0 #1E1B4B;
 }
 
 .letter-box.is-counter-flash,
@@ -1072,9 +1086,23 @@
 }
 
 .qwerty-key.is-correct {
-  background: #DCFCE7;
-  color: var(--mint-dark);
-  border-color: var(--mint-dark);
+  background: #22C55E;
+  color: #FFFFFF;
+  border-color: #15803D;
+  text-shadow: 0 1px 0 #1E1B4B;
+}
+
+.qwerty-key.is-present {
+  background: #FACC15;
+  color: #1E1B4B;
+  border-color: #CA8A04;
+}
+
+.qwerty-key.is-absent {
+  background: #64748B;
+  color: #F8FAFC;
+  border-color: #334155;
+  opacity: 0.58;
 }
 
 .qwerty-key.is-wrong {

@@ -47,11 +47,16 @@
     var Net = WSD.Net;
     var UI = WSD.UI;
     if (!Net || !UI) return;
-    var cleanCode = String(code || '').trim().toUpperCase();
+    var cleanCode = String(code || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 4);
     if (cleanCode.length !== 4) {
       UI.showToast('Enter a 4-letter Room Code!', 'warn');
       return;
     }
+    UI.uiState.lobby.pendingJoinCode = cleanCode;
+    if (UI.getCurrentScreen() !== 'LOBBY') {
+      UI.showScreen('LOBBY');
+    }
+    UI.setLobbyBanner('Connecting to Room ' + cleanCode + '...', 'info');
     var loadout = UI.getLobbyLoadout();
     Net.joinRoom(cleanCode, {
       name: loadout.name,
@@ -61,7 +66,13 @@
       title: loadout.title,
       ready: true
     }).catch(function (err) {
-      UI.showToast((err && err.message) || 'Could not join room.', 'warn');
+      UI.uiState.lobby.pendingJoinCode = '';
+      if (UI.getCurrentScreen() !== 'LOBBY') {
+        UI.showScreen('LOBBY');
+      }
+      var msg = (err && err.message) ? err.message : ('Room ' + cleanCode + ' was not found or expired — create a new room or enter another code!');
+      UI.setLobbyBanner(msg, 'error');
+      UI.showToast(msg, 'warn');
     });
   }
 
@@ -74,13 +85,20 @@
     if (!Net) return;
 
     Net.on('room_created', function (msg) {
+      UI.uiState.lobby.pendingJoinCode = '';
+      UI.clearLobbyBanner();
       if (Renderer && msg.roomState && msg.roomState.arena) {
         Renderer.setArena(msg.roomState.arena);
+      }
+      if (UI.getCurrentScreen() !== 'LOBBY') {
+        UI.showScreen('LOBBY');
       }
       UI.renderLobby();
     });
 
     Net.on('room_joined', function (msg) {
+      UI.uiState.lobby.pendingJoinCode = '';
+      UI.clearLobbyBanner();
       if (Renderer && msg.roomState && msg.roomState.arena) {
         Renderer.setArena(msg.roomState.arena);
       }
@@ -238,7 +256,23 @@
     });
 
     Net.on('error', function (err) {
+      var pendingCode = UI.uiState.lobby.pendingJoinCode;
+      if (pendingCode) {
+        UI.uiState.lobby.pendingJoinCode = '';
+        if (UI.getCurrentScreen() !== 'LOBBY') {
+          UI.showScreen('LOBBY');
+        }
+        var friendly = (err && err.code === 'ROOM_FULL')
+          ? ('Room ' + pendingCode + ' is full — create a new room or enter another code!')
+          : ('Room ' + pendingCode + ' was not found or expired — create a new room or enter another code!');
+        UI.setLobbyBanner(friendly, 'error');
+        UI.showToast(friendly, 'warn');
+        return;
+      }
       if (err && err.message) {
+        if (UI.getCurrentScreen() === 'LOBBY') {
+          UI.setLobbyBanner(err.message, 'error');
+        }
         UI.showToast(err.message, 'warn');
       }
     });
@@ -446,16 +480,75 @@
         UI.showScreen('MENU');
         break;
 
+      case 'home-theme': {
+        if (Audio) Audio.play('click');
+        var arenaId = btn.getAttribute('data-arena') || 'playground';
+        var data = Storage ? Storage.load() : null;
+        var unlockedArenas = (data && data.unlocked && data.unlocked.arenas) || ['playground', 'space'];
+        if (unlockedArenas.indexOf(arenaId) !== -1) {
+          if (Storage) Storage.equipItem('arenas', arenaId);
+          UI.uiState.lobby.arena = arenaId;
+          if (WSD.Renderer && typeof WSD.Renderer.setArena === 'function') {
+            WSD.Renderer.setArena(arenaId);
+          }
+          UI.renderHomeThemePills();
+        } else {
+          var arenaItem = WSD.State ? WSD.State.getCatalogItem('arenas', arenaId) : null;
+          UI.showToast('Unlock ' + (arenaItem ? arenaItem.name : arenaId) + ' (' + (arenaItem ? arenaItem.price : '') + ' 🪙) in the Shop!', 'info');
+          UI.uiState.shopReturnScreen = 'MENU';
+          UI.setShopTab('arenas');
+          UI.showScreen('SHOP');
+        }
+        break;
+      }
+
+      case 'quick-create-room':
+        if (Audio) Audio.play('click');
+        if (Engine) Engine.clearMatch();
+        if (WSD.Bot) WSD.Bot.reset();
+        UI.uiState.lobby.pendingJoinCode = '';
+        UI.showScreen('LOBBY');
+        UI.setLobbyBanner('Creating 1v1 room...', 'info');
+        if (WSD.Net) {
+          var cfgQuickCreate = UI.getLobbyLoadout();
+          WSD.Net.createRoom(Object.assign({ ready: true }, cfgQuickCreate)).catch(function (err) {
+            var cMsg = (err && err.message) || 'Could not create room.';
+            UI.setLobbyBanner(cMsg, 'error');
+            UI.showToast(cMsg, 'warn');
+          });
+        }
+        break;
+
+      case 'quick-join-room': {
+        if (Audio) Audio.play('click');
+        var homeCodeEl = document.getElementById('input-home-room-code');
+        var rawHomeCode = homeCodeEl ? homeCodeEl.value : UI.uiState.lobby.joinCode;
+        var cleanHomeCode = String(rawHomeCode || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 4);
+        if (cleanHomeCode.length !== 4) {
+          UI.showToast('Enter a 4-letter Room Code!', 'warn');
+          if (homeCodeEl) homeCodeEl.focus();
+          break;
+        }
+        UI.uiState.lobby.joinCode = cleanHomeCode;
+        var lobbyCodeEl = document.getElementById('input-room-code');
+        if (lobbyCodeEl) lobbyCodeEl.value = cleanHomeCode;
+        joinOnlineRoom(cleanHomeCode);
+        break;
+      }
+
       case 'goto-lobby':
         if (Audio) Audio.play('click');
         if (Engine) Engine.clearMatch();
         if (WSD.Bot) WSD.Bot.reset();
+        UI.clearLobbyBanner();
         UI.showScreen('LOBBY');
         break;
 
       case 'lobby-back':
       case 'lobby-leave':
         if (Audio) Audio.play('click');
+        UI.uiState.lobby.pendingJoinCode = '';
+        UI.clearLobbyBanner();
         if (WSD.Net) WSD.Net.disconnect();
         if (action === 'lobby-back') {
           UI.showScreen('MENU');
@@ -481,10 +574,14 @@
 
       case 'lobby-create':
         if (Audio) Audio.play('click');
+        UI.uiState.lobby.pendingJoinCode = '';
+        UI.setLobbyBanner('Creating 1v1 room...', 'info');
         if (WSD.Net) {
           var cfgCreate = UI.getLobbyLoadout();
           WSD.Net.createRoom(Object.assign({ ready: true }, cfgCreate)).catch(function (err) {
-            UI.showToast((err && err.message) || 'Could not create room.', 'warn');
+            var msgC = (err && err.message) || 'Could not create room.';
+            UI.setLobbyBanner(msgC, 'error');
+            UI.showToast(msgC, 'warn');
           });
         }
         break;
@@ -1302,9 +1399,13 @@
       WSD.UI.uiState.lobby.joinCode = code;
       var inputEl = document.getElementById('input-room-code');
       if (inputEl) inputEl.value = code;
+      var homeInputEl = document.getElementById('input-home-room-code');
+      if (homeInputEl) homeInputEl.value = code;
       WSD.UI.showScreen('LOBBY');
       if (code.length === 4) {
         joinOnlineRoom(code);
+      } else {
+        WSD.UI.setLobbyBanner('Room "' + code + '" is invalid — create a new room or enter a 4-letter code!', 'error');
       }
     } catch (err) {
       // Ignore malformed URLSearchParams

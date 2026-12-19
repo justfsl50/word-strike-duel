@@ -43,21 +43,48 @@
         <p class="menu-tagline">Solve fast. Strike hard. Shatter hearts.</p>
       </div>
 
-      <div class="menu-actions">
-        <button type="button" id="btn-play-online" class="btn btn-primary btn-xl" data-action="goto-lobby">
-          🌐 Play Online (1v1 Room Code)
+      <div class="onboarding-strip" aria-label="How to play in 3 steps">
+        <div class="onboarding-step">1️⃣ Read Clue &amp; Length</div>
+        <div class="onboarding-step">2️⃣ Type Letters (🟩 Right Spot · 🟨 In Word)</div>
+        <div class="onboarding-step">3️⃣ Smash 5 Hearts!</div>
+      </div>
+
+      <div class="panel home-hero-card">
+        <div class="home-top-row">
+          <div class="home-name-field">
+            <label for="input-home-name">Nickname</label>
+            <input id="input-home-name" type="text" maxlength="14" value="Player 1" placeholder="Your Name" autocomplete="off">
+          </div>
+          <div class="home-theme-field">
+            <span class="field-label">Arena Theme</span>
+            <div id="home-theme-pills" class="home-theme-pills">
+              <button type="button" class="theme-pill is-selected" data-action="home-theme" data-arena="playground">☀️ Park</button>
+              <button type="button" class="theme-pill" data-action="home-theme" data-arena="space">🚀 Space</button>
+              <button type="button" class="theme-pill" data-action="home-theme" data-arena="volcano">🌋 Volcano</button>
+              <button type="button" class="theme-pill" data-action="home-theme" data-arena="candy">🍬 Candy</button>
+            </div>
+          </div>
+        </div>
+
+        <button type="button" id="btn-home-create-room" class="btn btn-primary btn-xl" data-action="quick-create-room">
+          🌐 Create 1v1 Room
         </button>
 
-        <button type="button" id="btn-play-duel" class="btn btn-secondary btn-lg" data-action="goto-setup">
-          🤖 Solo vs CPU Bot
-        </button>
+        <div class="home-join-row">
+          <input id="input-home-room-code" class="home-room-input" type="text" maxlength="4" placeholder="CODE" aria-label="4-letter Room Code" autocomplete="off">
+          <button type="button" id="btn-home-join-room" class="btn btn-secondary btn-lg" data-action="quick-join-room">
+            Join →
+          </button>
+        </div>
 
-        <button type="button" id="btn-daily-challenge" class="btn btn-card btn-lg" data-action="goto-daily">
-          <span>📅 Daily Challenge</span>
-          <span id="menu-daily-badge" class="badge badge-ready">Ready!</span>
-        </button>
-
-        <div class="menu-subgrid">
+        <div class="home-secondary-row">
+          <button type="button" id="btn-play-duel" class="btn btn-card" data-action="goto-setup">
+            🤖 Play vs CPU Bot
+          </button>
+          <button type="button" id="btn-daily-challenge" class="btn btn-card" data-action="goto-daily">
+            <span>📅 Daily Challenge</span>
+            <span id="menu-daily-badge" class="badge badge-ready">Ready!</span>
+          </button>
           <button type="button" id="btn-shop" class="btn btn-card" data-action="goto-shop">
             🛍️ Locker &amp; Shop
           </button>
@@ -65,7 +92,7 @@
             🏆 Leaderboard
           </button>
           <button type="button" id="btn-howto" class="btn btn-card" data-action="goto-howto">
-            📖 How to Play
+            📖 Rules
           </button>
         </div>
       </div>
@@ -82,6 +109,8 @@
           <button type="button" id="btn-lobby-music" class="btn-icon" data-action="toggle-music" aria-label="Toggle Music">🎵</button>
         </div>
       </header>
+
+      <div id="lobby-status-banner" class="lobby-status-banner" role="status" aria-live="polite" hidden></div>
 
       <div id="lobby-create-join-view" class="lobby-grid">
         <div class="panel lobby-card">
@@ -340,7 +369,8 @@
 
           <div id="word-card" class="word-card">
             <div class="word-card-meta">
-              <span id="word-category-pill" class="meta-pill">Animals</span>
+              <span id="word-category-pill" class="meta-pill">🐾 Animals</span>
+              <span id="word-length-pill" class="meta-pill length-pill">5 LETTERS</span>
               <span id="word-tier-pill" class="meta-pill tier-pill">Tier 1</span>
               <span id="word-crate-pill" class="meta-pill crate-pill" hidden>🎁 MYSTERY CRATE!</span>
               <span id="word-sudden-badge" class="meta-pill sudden-pill" hidden>⚡ SUDDEN REVEAL!</span>

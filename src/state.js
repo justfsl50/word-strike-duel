@@ -229,8 +229,8 @@
       Object.freeze({
         id: 'space',
         name: 'Space Deck',
-        price: 260,
-        starter: false,
+        price: 0,
+        starter: true,
         asset: 'assets/arenas/space_deck.png',
         accent: '#3B82F6'
       }),
@@ -392,6 +392,8 @@
       revealedExtraIndices: [],
       eliminatedOptions: [],
       usedRevealOnWord: false,
+      lockedBlanks: {},
+      keyStates: {},
       wordsSolved: 0,
       heartsShattered: 0,
       fastestSolveMs: null,

@@ -533,6 +533,8 @@
       currentMatch.players[i].revealedExtraIndices = [];
       currentMatch.players[i].eliminatedOptions = [];
       currentMatch.players[i].usedRevealOnWord = false;
+      currentMatch.players[i].lockedBlanks = {};
+      currentMatch.players[i].keyStates = {};
     }
 
     // Mystery Crate check (Spec 5.1)
@@ -937,6 +939,46 @@
     };
   }
 
+  function evaluateWordleGuess(wordStr, blankIndices, guessStr) {
+    var evaluation = [];
+    var lockedCorrect = {};
+    var remainingCounts = {};
+    var statuses = new Array(blankIndices.length);
+
+    for (var i = 0; i < blankIndices.length; i++) {
+      var guessChar = guessStr[i] || '';
+      var targetChar = wordStr[blankIndices[i]] || '';
+      if (guessChar && guessChar === targetChar) {
+        statuses[i] = 'correct';
+        lockedCorrect[blankIndices[i]] = guessChar;
+      } else if (targetChar) {
+        remainingCounts[targetChar] = (remainingCounts[targetChar] || 0) + 1;
+      }
+    }
+
+    for (var j = 0; j < blankIndices.length; j++) {
+      var gChar = guessStr[j] || '';
+      if (statuses[j] !== 'correct') {
+        if (gChar && remainingCounts[gChar] > 0) {
+          statuses[j] = 'present';
+          remainingCounts[gChar] -= 1;
+        } else {
+          statuses[j] = 'absent';
+        }
+      }
+      evaluation.push({
+        index: blankIndices[j],
+        letter: gChar,
+        status: statuses[j]
+      });
+    }
+
+    return {
+      evaluation: evaluation,
+      lockedCorrect: lockedCorrect
+    };
+  }
+
   function submitDirectGuess(playerIdx, guessStr, now) {
     if (!currentMatch) {
       return { accepted: false, reason: 'no_match' };
@@ -991,7 +1033,30 @@
       return handleCorrectSolve(playerIdx, now);
     }
 
-    var cooldownMs = 600;
+    var evalIndices = (cleanGuess.length === remaining.length && remaining.length !== word.blankIndices.length)
+      ? remaining
+      : word.blankIndices;
+    var evalResult = evaluateWordleGuess(word.word, evalIndices, cleanGuess);
+    var priority = { absent: 1, present: 2, correct: 3 };
+    if (!player.keyStates) player.keyStates = {};
+    if (!player.lockedBlanks) player.lockedBlanks = {};
+
+    for (var e = 0; e < evalResult.evaluation.length; e++) {
+      var item = evalResult.evaluation[e];
+      if (!item || !item.letter || !item.status) continue;
+      var ltr = String(item.letter).toUpperCase();
+      var prev = player.keyStates[ltr];
+      if (!prev || (priority[item.status] || 0) > (priority[prev] || 0)) {
+        player.keyStates[ltr] = item.status;
+      }
+    }
+    var lockedKeys = Object.keys(evalResult.lockedCorrect);
+    for (var lk = 0; lk < lockedKeys.length; lk++) {
+      var k = lockedKeys[lk];
+      player.lockedBlanks[k] = evalResult.lockedCorrect[k];
+    }
+
+    var cooldownMs = 500;
     player.lockoutMs = cooldownMs;
     player.streak = 0;
     player.wrongAnswers += 1;
@@ -999,13 +1064,21 @@
     emit('STRIKE_WRONG', {
       playerIdx: playerIdx,
       guess: cleanGuess,
-      lockoutMs: cooldownMs
+      lockoutMs: cooldownMs,
+      evaluation: evalResult.evaluation,
+      lockedCorrect: evalResult.lockedCorrect,
+      lockedBlanks: player.lockedBlanks,
+      keyStates: player.keyStates
     });
 
     return {
       accepted: true,
       correct: false,
-      lockoutMs: cooldownMs
+      lockoutMs: cooldownMs,
+      evaluation: evalResult.evaluation,
+      lockedCorrect: evalResult.lockedCorrect,
+      lockedBlanks: player.lockedBlanks,
+      keyStates: player.keyStates
     };
   }
 

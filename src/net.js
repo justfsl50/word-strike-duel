@@ -111,6 +111,8 @@
       blankIndices: blankIndices,
       revealedIndices: revealedIndices,
       privateReveals: {},
+      lockedBlanks: {},
+      keyStates: {},
       typedLetters: new Array(blankIndices.length).fill(null),
       letterRack: buildLetterRack(),
       hint: msg.hint || '',
@@ -131,6 +133,12 @@
     return false;
   }
 
+  function isSlotLocked(cw, blankPos) {
+    if (!cw) return false;
+    var wordIdx = cw.blankIndices[blankPos];
+    return Boolean(cw.lockedBlanks && cw.lockedBlanks[wordIdx]);
+  }
+
   function getSlotDisplayLetter(cw, blankPos) {
     if (!cw) return null;
     var wordIdx = cw.blankIndices[blankPos];
@@ -139,6 +147,9 @@
     }
     if (cw.privateReveals && cw.privateReveals[wordIdx]) {
       return cw.privateReveals[wordIdx];
+    }
+    if (cw.lockedBlanks && cw.lockedBlanks[wordIdx]) {
+      return cw.lockedBlanks[wordIdx];
     }
     return cw.typedLetters[blankPos] || null;
   }
@@ -227,12 +238,48 @@
         emit('reveal_letter', msg);
         break;
 
-      case 'GUESS_WRONG':
+      case 'GUESS_WRONG': {
+        var wrongPayload = msg;
         if (state.currentWord) {
-          state.currentWord.wrongCooldownMs = typeof msg.cooldownMs === 'number' ? msg.cooldownMs : 600;
+          var cw = state.currentWord;
+          cw.wrongCooldownMs = typeof msg.cooldownMs === 'number' ? msg.cooldownMs : 500;
+          var evalList = Array.isArray(msg.evaluation) ? msg.evaluation : [];
+          var priority = { absent: 1, present: 2, correct: 3 };
+          for (var e = 0; e < evalList.length; e++) {
+            var item = evalList[e];
+            if (!item || !item.letter || !item.status) continue;
+            var ltr = String(item.letter).toUpperCase();
+            var prev = cw.keyStates[ltr];
+            if (!prev || (priority[item.status] || 0) > (priority[prev] || 0)) {
+              cw.keyStates[ltr] = item.status;
+            }
+          }
+          if (msg.lockedCorrect && typeof msg.lockedCorrect === 'object') {
+            var lockedKeys = Object.keys(msg.lockedCorrect);
+            for (var lk = 0; lk < lockedKeys.length; lk++) {
+              var k = lockedKeys[lk];
+              if (msg.lockedCorrect[k]) {
+                cw.lockedBlanks[k] = String(msg.lockedCorrect[k]).toUpperCase();
+              }
+            }
+          }
+          for (var bi = 0; bi < cw.blankIndices.length; bi++) {
+            var wIdx = cw.blankIndices[bi];
+            if (cw.lockedBlanks[wIdx]) {
+              cw.typedLetters[bi] = cw.lockedBlanks[wIdx];
+            } else {
+              cw.typedLetters[bi] = null;
+            }
+          }
+          wrongPayload = Object.assign({}, msg, {
+            evaluation: evalList,
+            keyStates: cw.keyStates,
+            lockedBlanks: cw.lockedBlanks
+          });
         }
-        emit('guess_wrong', msg);
+        emit('guess_wrong', wrongPayload);
         break;
+      }
 
       case 'IMPACT_HIT':
         if (msg.roomState) {
@@ -509,7 +556,7 @@
       return { accepted: false, reason: 'invalid_letter' };
     }
     for (var i = 0; i < cw.blankIndices.length; i++) {
-      if (!isSlotRevealed(cw, i) && !cw.typedLetters[i]) {
+      if (!isSlotRevealed(cw, i) && !isSlotLocked(cw, i) && !cw.typedLetters[i]) {
         cw.typedLetters[i] = ch;
         emit('typed_changed', { slotPos: i, letter: ch, typedLetters: cw.typedLetters.slice() });
         return { accepted: true, slotPos: i, letter: ch, complete: isWordComplete() };
@@ -522,7 +569,7 @@
     var cw = state.currentWord;
     if (!cw) return { accepted: false, reason: 'no_word' };
     for (var i = cw.blankIndices.length - 1; i >= 0; i--) {
-      if (!isSlotRevealed(cw, i) && cw.typedLetters[i]) {
+      if (!isSlotRevealed(cw, i) && !isSlotLocked(cw, i) && cw.typedLetters[i]) {
         cw.typedLetters[i] = null;
         emit('typed_changed', { slotPos: i, letter: null, typedLetters: cw.typedLetters.slice() });
         return { accepted: true, slotPos: i };
@@ -534,7 +581,9 @@
   function clearTyped() {
     var cw = state.currentWord;
     if (!cw) return;
-    cw.typedLetters = new Array(cw.blankIndices.length).fill(null);
+    cw.typedLetters = cw.blankIndices.map(function (wordIdx) {
+      return (cw.lockedBlanks && cw.lockedBlanks[wordIdx]) ? cw.lockedBlanks[wordIdx] : null;
+    });
     emit('typed_changed', { slotPos: -1, letter: null, typedLetters: cw.typedLetters.slice() });
   }
 

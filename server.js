@@ -19,7 +19,7 @@ const SET_END_MS = 1800;
 const IMPACT_RESOLVE_MS = 650;
 const SUDDEN_REVEAL_BONUS_MS = 5000;
 const FREEZE_DURATION_MS = 3000;
-const WRONG_COOLDOWN_MS = 600;
+const WRONG_COOLDOWN_MS = 500;
 const CRATE_CHANCE = 0.30;
 const ROOM_IDLE_TTL_MS = 15 * 60 * 1000;
 const CLEANUP_INTERVAL_MS = 60 * 1000;
@@ -63,6 +63,57 @@ try {
 const rooms = new Map();
 
 // ---------- Helpers ----------
+
+const VALID_ARENAS = new Set(['playground', 'volcano', 'space', 'candy']);
+
+function sanitizeArena(val, fallback = 'playground') {
+  if (typeof val === 'string') {
+    const trimmed = val.trim().toLowerCase();
+    if (VALID_ARENAS.has(trimmed)) return trimmed;
+    if (trimmed === 'sunny_park') return 'playground';
+    if (trimmed === 'volcano_dojo') return 'volcano';
+    if (trimmed === 'space_deck') return 'space';
+    if (trimmed === 'candy_castle') return 'candy';
+  }
+  return fallback;
+}
+
+function evaluateWordleGuess(wordStr, blankIndices, guessStr) {
+  const evaluation = [];
+  const lockedCorrect = {};
+  const remainingCounts = {};
+  const statuses = new Array(blankIndices.length);
+
+  for (let i = 0; i < blankIndices.length; i++) {
+    const guessChar = guessStr[i] || '';
+    const targetChar = wordStr[blankIndices[i]] || '';
+    if (guessChar && guessChar === targetChar) {
+      statuses[i] = 'correct';
+      lockedCorrect[blankIndices[i]] = guessChar;
+    } else if (targetChar) {
+      remainingCounts[targetChar] = (remainingCounts[targetChar] || 0) + 1;
+    }
+  }
+
+  for (let i = 0; i < blankIndices.length; i++) {
+    const guessChar = guessStr[i] || '';
+    if (statuses[i] !== 'correct') {
+      if (guessChar && remainingCounts[guessChar] > 0) {
+        statuses[i] = 'present';
+        remainingCounts[guessChar] -= 1;
+      } else {
+        statuses[i] = 'absent';
+      }
+    }
+    evaluation.push({
+      index: blankIndices[i],
+      letter: guessChar,
+      status: statuses[i]
+    });
+  }
+
+  return { evaluation, lockedCorrect };
+}
 
 function sanitizeString(val, fallback, maxLen) {
   if (typeof val !== 'string') return fallback;
@@ -396,7 +447,7 @@ function handleCreateRoom(ws, msg) {
     (msg.category === 'All' || WORDS_DATA.categories.includes(msg.category))
       ? msg.category
       : 'All';
-  const arena = sanitizeString(msg.arena, 'sunny_park', 32);
+  const arena = sanitizeArena(msg.arena, 'playground');
 
   const player0 = createPlayer(ws, 0, msg);
   const room = {
@@ -492,7 +543,7 @@ function handleUpdateLoadout(ws, msg) {
       room.category = msg.category;
     }
     if (msg.arena !== undefined) {
-      room.arena = sanitizeString(msg.arena, room.arena, 32);
+      room.arena = sanitizeArena(msg.arena, room.arena);
     }
   }
 
@@ -549,10 +600,13 @@ function handleSubmitGuess(ws, msg) {
   const expected = cw.blankIndices.map((idx) => cw.word[idx]).join('');
 
   if (guessStr !== expected) {
+    const { evaluation, lockedCorrect } = evaluateWordleGuess(cw.word, cw.blankIndices, guessStr);
     attacker.lastWrongAt = now;
     send(ws, 'GUESS_WRONG', {
       playerIdx: attackerIdx,
-      cooldownMs: WRONG_COOLDOWN_MS
+      cooldownMs: WRONG_COOLDOWN_MS,
+      evaluation,
+      lockedCorrect
     });
     return;
   }
